@@ -1,0 +1,23 @@
+ALEX MORGAN
+Software Engineer | New York, NY
+
+SUMMARY
+Software engineer with three years of experience building web applications and Python backend services. Interested in thoughtful products and reliable systems.
+
+EXPERIENCE
+Software Engineer, Example Studio | 2023–2026
+- Built REST APIs with Python, FastAPI, PostgreSQL and Redis.
+- Developed responsive and accessible React and TypeScript interfaces.
+- Deployed containerized services with Docker and AWS using CI/CD pipelines.
+- Added automated integration tests with pytest and browser tests with Playwright.
+- Worked with product managers and designers to deliver customer-facing features.
+- Analyzed support and product data with SQL to improve application performance.
+
+PROJECTS
+Resume matching prototype: compared retrieval models using Python and built a Next.js interface for reviewing results.
+
+EDUCATION
+BS Computer Science, Example University, 2023
+
+SKILLS
+Python, TypeScript, JavaScript, React, Next.js, FastAPI, SQL, PostgreSQL, Redis, Docker, AWS, Git, CI/CD, pytest, Playwright, accessible HTML and CSS.

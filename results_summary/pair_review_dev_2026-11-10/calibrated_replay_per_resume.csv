@@ -1,0 +1,5 @@
+resume_id,architecture,ndcg5,precision5,top1_relevant,random_precision5
+P01,single,0.526891983664894,0.6,1.0,0.75
+P01,orchestrated,0.6043130938474478,0.8,1.0,0.75
+P02,orchestrated,0.0,0.0,0.0,0.2222222222222222
+P02,single,0.10654373218155079,0.2,0.0,0.2222222222222222

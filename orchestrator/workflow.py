@@ -176,6 +176,12 @@ def rank_jobs(client, parsed, preferences, jobs, requirements, resume=None, sett
 def match(client, resume, preferences, jobs, requirements=None):
     data = prepare_input(resume, preferences, jobs)
     settings = client.config.get('orchestrator', {})
+    mode = settings.get('mode', 'listwise')
+    if mode == 'evidence_rerank':
+        from .review import match_evidence
+        return match_evidence(client, data, requirements=requirements)
+    if mode != 'listwise':
+        raise ValueError('Unknown orchestrator mode')
     for name, choices in (('ranking_agents', (1, 3)), ('max_workers', (1, 2, 3)),
                           ('min_votes', (2, 3)), ('max_rounds', (1, 2))):
         if name in settings and (type(settings[name]) is not int or settings[name] not in choices):

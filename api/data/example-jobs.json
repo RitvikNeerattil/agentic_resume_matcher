@@ -1,0 +1,122 @@
+[
+  {
+    "job_id": "platform-engineer",
+    "title": "Platform Engineer",
+    "company": "Canopy",
+    "location": "Remote, US",
+    "work_type": "Remote",
+    "salary": "$120k \u2013 $155k",
+    "description": "Build reliable cloud infrastructure for a small product engineering team. You will automate deployments with Python and Terraform, operate AWS services and Kubernetes clusters, create CI/CD pipelines, and improve observability with metrics and incident reviews. We are looking for Linux experience, practical networking knowledge, and a track record of making production services more reliable. Three or more years of infrastructure experience is preferred.",
+    "url": null
+  },
+  {
+    "job_id": "fullstack-engineer",
+    "title": "Full Stack Engineer",
+    "company": "Forma",
+    "location": "New York, NY",
+    "work_type": "Hybrid",
+    "salary": "$110k \u2013 $150k",
+    "description": "Build thoughtful web applications with React, TypeScript, Next.js and Python APIs. Partner with designers and product managers to ship accessible interfaces, design REST APIs with FastAPI, and model application data in PostgreSQL. Write integration tests, review code and deploy services with Docker and AWS. We value ownership, clear communication and at least two years of professional software development experience.",
+    "url": null
+  },
+  {
+    "job_id": "data-analyst",
+    "title": "Product Data Analyst",
+    "company": "Sunday",
+    "location": "Remote, US",
+    "work_type": "Remote",
+    "salary": "$85k \u2013 $115k",
+    "description": "Help a consumer product team understand customer behavior. Use SQL and Python to analyze product events, design experiments, build dashboards, and explain findings to product managers. Work with PostgreSQL, pandas and a business intelligence tool. You should be comfortable defining metrics, validating data quality, communicating uncertainty, and collaborating with nontechnical stakeholders. Two years of analytics experience is helpful.",
+    "url": null
+  },
+  {
+    "job_id": "backend-engineer",
+    "title": "Backend Engineer",
+    "company": "Northstar",
+    "location": "Boston, MA",
+    "work_type": "Hybrid",
+    "salary": "$115k \u2013 $155k",
+    "description": "Design and maintain Python backend services and REST APIs for a growing B2B product. Work with FastAPI, PostgreSQL, Redis, background workers and Docker. Build automated tests, improve service performance and reliability, collaborate on system design, and deploy to AWS with continuous integration. Experience shipping production software, debugging distributed systems, and clear written communication are valuable.",
+    "url": null
+  },
+  {
+    "job_id": "ml-engineer",
+    "title": "Applied ML Engineer",
+    "company": "Fieldwork",
+    "location": "San Francisco, CA",
+    "work_type": "Hybrid",
+    "salary": "$140k \u2013 $180k",
+    "description": "Turn machine learning experiments into reliable product features. Build evaluation pipelines, compare retrieval and ranking models, and deploy Python inference services. Use PyTorch, transformers, SQL, Docker and cloud infrastructure. Work with engineers to validate model quality, monitor latency, and communicate limitations. Strong statistics and three years of applied machine learning or research engineering experience are preferred.",
+    "url": null
+  },
+  {
+    "job_id": "frontend-engineer",
+    "title": "Frontend Engineer",
+    "company": "Common Ground",
+    "location": "Remote, US",
+    "work_type": "Remote",
+    "salary": "$105k \u2013 $145k",
+    "description": "Create accessible and fast web experiences using React, TypeScript, Next.js, Tailwind CSS and a shared component library. Collaborate closely with design, write browser tests, connect to REST APIs, and maintain responsive layouts. We value an eye for detail, semantic HTML, keyboard accessibility, and experience taking a feature from an idea to a working production interface.",
+    "url": null
+  },
+  {
+    "job_id": "product-designer",
+    "title": "Product Designer",
+    "company": "Morrow",
+    "location": "Austin, TX",
+    "work_type": "Hybrid",
+    "salary": "$95k \u2013 $130k",
+    "description": "Design clear and useful experiences for a collaboration product. Lead user interviews, map workflows, build prototypes in Figma, and test designs with customers. Maintain a design system and work closely with frontend engineers to ship accessible interfaces. A portfolio showing interaction design, visual design, user research and strong communication is required. Three years of product design experience is preferred.",
+    "url": null
+  },
+  {
+    "job_id": "marketing-manager",
+    "title": "Growth Marketing Manager",
+    "company": "Gather",
+    "location": "Chicago, IL",
+    "work_type": "Hybrid",
+    "salary": "$90k \u2013 $120k",
+    "description": "Own acquisition campaigns across email, paid search and social media. Develop audience insights, write campaign briefs, manage budgets and analyze conversion funnels. Use Google Analytics, lifecycle marketing tools and experimentation to improve campaign performance. Work with design and sales teams and report results clearly. Three years of growth marketing and excellent copywriting skills are preferred.",
+    "url": null
+  },
+  {
+    "job_id": "customer-success",
+    "title": "Customer Success Manager",
+    "company": "Kindred",
+    "location": "Remote, US",
+    "work_type": "Remote",
+    "salary": "$80k \u2013 $105k",
+    "description": "Help business customers get value from a software platform. Lead onboarding, maintain account relationships, resolve issues, and identify renewal risks. Use CRM data to track adoption and communicate customer feedback to product teams. Strong presentation skills, problem solving, empathy and two years of customer success or account management experience are preferred.",
+    "url": null
+  },
+  {
+    "job_id": "financial-analyst",
+    "title": "Financial Analyst",
+    "company": "Ledger House",
+    "location": "New York, NY",
+    "work_type": "On-site",
+    "salary": "$85k \u2013 $110k",
+    "description": "Support financial planning and monthly reporting. Build forecasts and budget models in Excel, reconcile accounting data, analyze revenue and expenses, and prepare clear summaries for business leaders. Experience with financial statements, accounting principles, variance analysis and business intelligence tools is helpful. A finance or accounting background and two years of relevant experience are preferred.",
+    "url": null
+  },
+  {
+    "job_id": "project-manager",
+    "title": "Technical Project Manager",
+    "company": "Waypoint",
+    "location": "Seattle, WA",
+    "work_type": "Hybrid",
+    "salary": "$100k \u2013 $135k",
+    "description": "Coordinate delivery across software engineering, design and business teams. Plan milestones, track dependencies and risks, facilitate agile ceremonies, and communicate progress. Use Jira, written project plans and stakeholder interviews to align teams. Experience working with software delivery processes, managing scope, and resolving ambiguity is essential. Three years of project management experience is preferred.",
+    "url": null
+  },
+  {
+    "job_id": "qa-engineer",
+    "title": "Quality Engineer",
+    "company": "Orbit",
+    "location": "Remote, US",
+    "work_type": "Remote",
+    "salary": "$90k \u2013 $125k",
+    "description": "Improve software quality through automated and exploratory testing. Write Python and TypeScript tests for APIs and web interfaces using pytest and Playwright. Integrate tests into CI/CD, reproduce bugs, and collaborate with engineers on reliable releases. Experience with SQL, Docker, REST APIs and accessibility testing is useful. Two years of hands-on software testing experience is preferred.",
+    "url": null
+  }
+]

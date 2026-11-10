@@ -1,0 +1,501 @@
+{
+  "execution": "development_replay",
+  "source_runs_sha256": "8f2ea1687da65c98753599f27b778e4852e82ab9fa11caf4c2696a790954b911",
+  "config": {
+    "model": "qwen3:4b-instruct-2507-q4_K_M",
+    "temperature": 0,
+    "output_limits": {
+      "resume": 4000,
+      "requirements": 14000,
+      "rank": 2000,
+      "baseline": 2000,
+      "review": 1400
+    },
+    "prices_per_million": {
+      "input": 0,
+      "cached_input": 0,
+      "output": 0
+    },
+    "price_date": "2026-10-06",
+    "price_source": "Local Ollama inference: no API token billing; hardware/electricity costs unmeasured",
+    "seed": 585,
+    "budget_usd": 20,
+    "provider": "ollama",
+    "base_url": "http://127.0.0.1:11434",
+    "context_tokens": 40960,
+    "timeout_seconds": 1800,
+    "orchestrator": {
+      "mode": "evidence_rerank",
+      "max_workers": 3,
+      "agreement_votes": 2,
+      "max_adjudications": 0
+    },
+    "single_agent": {
+      "mode": "evidence_rerank",
+      "max_workers": 3
+    },
+    "reranker": {
+      "enabled": true,
+      "model": "Qwen/Qwen3-Reranker-0.6B",
+      "revision": "e61197ed45024b0ed8a2d74b80b4d909f1255473",
+      "max_length": 8192,
+      "max_windows": 64,
+      "device": "auto",
+      "cache_dir": "data/model_cache",
+      "query_role": "resume",
+      "instruction": "Given a candidate resume, retrieve job postings the candidate could reasonably perform. Consider demonstrated tasks, transferable skills and relevant experience, rather than identical wording or possession of every preferred qualification."
+    },
+    "fusion": {
+      "review_weight": 0.25,
+      "score_normalization": "percentile"
+    },
+    "evaluation": {
+      "target_ndcg5": 0.8
+    },
+    "experiment_note": "Resume-query candidate selected from two development resumes; no held-out or live full-pipeline validation. Tune review weights on a larger development set."
+  },
+  "predictions": {
+    "P01": [
+      {
+        "job_id": "D001",
+        "score": 0.028652669861912727,
+        "input_tokens": 1144,
+        "windows": 1
+      },
+      {
+        "job_id": "D002",
+        "score": 0.0007208380848169327,
+        "input_tokens": 1325,
+        "windows": 1
+      },
+      {
+        "job_id": "D003",
+        "score": 0.9425067901611328,
+        "input_tokens": 1140,
+        "windows": 1
+      },
+      {
+        "job_id": "D004",
+        "score": 0.2538610100746155,
+        "input_tokens": 948,
+        "windows": 1
+      },
+      {
+        "job_id": "D005",
+        "score": 0.0008295892039313912,
+        "input_tokens": 957,
+        "windows": 1
+      },
+      {
+        "job_id": "D006",
+        "score": 0.6825737357139587,
+        "input_tokens": 748,
+        "windows": 1
+      },
+      {
+        "job_id": "D007",
+        "score": 0.9597620368003845,
+        "input_tokens": 822,
+        "windows": 1
+      },
+      {
+        "job_id": "D008",
+        "score": 0.0443485826253891,
+        "input_tokens": 811,
+        "windows": 1
+      },
+      {
+        "job_id": "D009",
+        "score": 0.002082970691844821,
+        "input_tokens": 723,
+        "windows": 1
+      },
+      {
+        "job_id": "D010",
+        "score": 0.01353214867413044,
+        "input_tokens": 1112,
+        "windows": 1
+      },
+      {
+        "job_id": "D011",
+        "score": 0.0004655269149225205,
+        "input_tokens": 1336,
+        "windows": 1
+      },
+      {
+        "job_id": "D012",
+        "score": 0.0003150386910419911,
+        "input_tokens": 1660,
+        "windows": 1
+      },
+      {
+        "job_id": "D013",
+        "score": 0.001536727068014443,
+        "input_tokens": 871,
+        "windows": 1
+      },
+      {
+        "job_id": "D014",
+        "score": 0.0031480705365538597,
+        "input_tokens": 917,
+        "windows": 1
+      },
+      {
+        "job_id": "D015",
+        "score": 0.2991051971912384,
+        "input_tokens": 826,
+        "windows": 1
+      },
+      {
+        "job_id": "D016",
+        "score": 0.08819004893302917,
+        "input_tokens": 1193,
+        "windows": 1
+      },
+      {
+        "job_id": "D017",
+        "score": 0.00024156630388461053,
+        "input_tokens": 908,
+        "windows": 1
+      },
+      {
+        "job_id": "D018",
+        "score": 0.23651625216007233,
+        "input_tokens": 903,
+        "windows": 1
+      },
+      {
+        "job_id": "D019",
+        "score": 0.01214717049151659,
+        "input_tokens": 1371,
+        "windows": 1
+      },
+      {
+        "job_id": "D020",
+        "score": 0.9416541457176208,
+        "input_tokens": 985,
+        "windows": 1
+      }
+    ],
+    "P02": [
+      {
+        "job_id": "D021",
+        "score": 1.2805474398192018e-05,
+        "input_tokens": 1758,
+        "windows": 1
+      },
+      {
+        "job_id": "D022",
+        "score": 2.663311988726491e-06,
+        "input_tokens": 1408,
+        "windows": 1
+      },
+      {
+        "job_id": "D023",
+        "score": 0.0001097509084502235,
+        "input_tokens": 1731,
+        "windows": 1
+      },
+      {
+        "job_id": "D024",
+        "score": 5.583975507761352e-05,
+        "input_tokens": 1687,
+        "windows": 1
+      },
+      {
+        "job_id": "D025",
+        "score": 5.164354297448881e-05,
+        "input_tokens": 1871,
+        "windows": 1
+      },
+      {
+        "job_id": "D026",
+        "score": 4.665628875955008e-05,
+        "input_tokens": 1694,
+        "windows": 1
+      },
+      {
+        "job_id": "D027",
+        "score": 0.0003225071995984763,
+        "input_tokens": 1604,
+        "windows": 1
+      },
+      {
+        "job_id": "D028",
+        "score": 1.6636309737805277e-05,
+        "input_tokens": 1364,
+        "windows": 1
+      },
+      {
+        "job_id": "D029",
+        "score": 2.0623423552024178e-05,
+        "input_tokens": 1416,
+        "windows": 1
+      }
+    ]
+  },
+  "grid": [
+    {
+      "architecture": "single",
+      "review_weight": 0.0,
+      "ndcg5": 0.4336706572934263,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.45422398602257263,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.41311732856427996,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "single",
+      "review_weight": 0.1,
+      "ndcg5": 0.4336706572934263,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.45422398602257263,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.41311732856427996,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "single",
+      "review_weight": 0.25,
+      "ndcg5": 0.4262696302771397,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.43942193198999946,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.41311732856427996,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "single",
+      "review_weight": 0.4,
+      "ndcg5": 0.48035898030215973,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.43942193198999946,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.52129602861432,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "single",
+      "review_weight": 0.6,
+      "ndcg5": 0.48283619235722053,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.444376356100121,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.52129602861432,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "orchestrated",
+      "review_weight": 0.0,
+      "ndcg5": 0.4336706572934263,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.45422398602257263,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.41311732856427996,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "orchestrated",
+      "review_weight": 0.1,
+      "ndcg5": 0.4336706572934263,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.45422398602257263,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.41311732856427996,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "orchestrated",
+      "review_weight": 0.25,
+      "ndcg5": 0.39194601044706345,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.3707746923298469,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.41311732856427996,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "orchestrated",
+      "review_weight": 0.4,
+      "ndcg5": 0.3697429293982037,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.3263685302321274,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.41311732856427996,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    },
+    {
+      "architecture": "orchestrated",
+      "review_weight": 0.6,
+      "ndcg5": 0.3697429293982037,
+      "per_resume": [
+        {
+          "resume_id": "P01",
+          "ndcg5": 0.3263685302321274,
+          "precision5": 0.6,
+          "top1_relevant": 1.0,
+          "random_precision5": 0.75
+        },
+        {
+          "resume_id": "P02",
+          "ndcg5": 0.41311732856427996,
+          "precision5": 0.2,
+          "top1_relevant": 0.0,
+          "random_precision5": 0.2222222222222222
+        }
+      ]
+    }
+  ],
+  "new_neural_calls": [
+    {
+      "worker": "reranker",
+      "model": "Qwen/Qwen3-Reranker-0.6B",
+      "revision": "e61197ed45024b0ed8a2d74b80b4d909f1255473",
+      "retry": 0,
+      "prices_per_million": {
+        "input": 0,
+        "cached_input": 0,
+        "output": 0
+      },
+      "usage": {
+        "prompt_tokens": 20700,
+        "completion_tokens": 0
+      },
+      "cost_usd": 0.0,
+      "runtime": {
+        "device": "mps:0",
+        "dtype": "torch.float16",
+        "torch": "2.8.0",
+        "transformers": "4.57.3"
+      },
+      "status": "ok",
+      "seconds": 8.537354749999999
+    },
+    {
+      "worker": "reranker",
+      "model": "Qwen/Qwen3-Reranker-0.6B",
+      "revision": "e61197ed45024b0ed8a2d74b80b4d909f1255473",
+      "retry": 0,
+      "prices_per_million": {
+        "input": 0,
+        "cached_input": 0,
+        "output": 0
+      },
+      "usage": {
+        "prompt_tokens": 14533,
+        "completion_tokens": 0
+      },
+      "cost_usd": 0.0,
+      "runtime": {
+        "device": "mps:0",
+        "dtype": "torch.float16",
+        "torch": "2.8.0",
+        "transformers": "4.57.3"
+      },
+      "status": "ok",
+      "seconds": 2.9317881250000006
+    }
+  ],
+  "executed_llm_calls": 0,
+  "note": "Scores freshly recomputed with the implemented query_role=resume path. Initial blind reviews reused; cutoff-specific adjudicators omitted. No held-out data or full-pipeline timing."
+}

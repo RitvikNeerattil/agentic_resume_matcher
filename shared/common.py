@@ -74,16 +74,17 @@ def ranking_schema(jobs):
 
 
 class Client:
-    def __init__(self, config, transport=None):
+    def __init__(self, config, transport=None, reranker=None):
         self.config = config
         self.transport = transport
+        self.reranker = reranker
         self.calls = []
         self.diagnostics = {}
         self._calls_lock = Lock()
 
     def worker_config(self, worker):
         """Allow stage-specific models, with their own prices and context settings."""
-        family = 'rank' if worker.startswith('rank_') else worker
+        family = 'rank' if worker.startswith('rank_') else ('review' if worker.startswith('review_') else worker)
         overrides = self.config.get('worker_overrides', {})
         config = dict(self.config)
         for override in (overrides.get(family, {}), overrides.get(worker, {}) if family != worker else {}):
@@ -130,7 +131,7 @@ class Client:
 
     def call(self, worker, data, *, prompt=None, validator=validate_rank, schema=None):
         config = self.worker_config(worker)
-        family = 'rank' if worker.startswith('rank_') else worker
+        family = 'rank' if worker.startswith('rank_') else ('review' if worker.startswith('review_') else worker)
         if prompt is None:
             prompt = (ROOT / 'shared/rank.txt').read_text(encoding='utf-8')
         if schema is None and family in ('rank', 'baseline'):

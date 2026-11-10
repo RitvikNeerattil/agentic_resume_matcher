@@ -1,0 +1,17 @@
+.git
+.env*
+**/__pycache__
+**/*.pyc
+.venv*
+web
+data
+results
+results_summary
+colab
+*.pptx
+*.docx
+*.pdf
+.agents
+.codex
+.aws
+**/test_*.py

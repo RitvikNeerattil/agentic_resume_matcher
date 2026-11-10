@@ -98,7 +98,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(set(prompt_snapshot()), {'shared/rank.txt',
                          'orchestrator/prompts/resume.txt', 'orchestrator/prompts/requirements.txt',
                          'orchestrator/prompts/rank_skills.txt', 'orchestrator/prompts/rank_constraints.txt',
-                         'orchestrator/prompts/rank_overall.txt'})
+                         'orchestrator/prompts/rank_overall.txt', 'shared/review.txt',
+                         'orchestrator/prompts/review_skills.txt', 'orchestrator/prompts/review_requirements.txt',
+                         'orchestrator/prompts/review_evidence.txt', 'orchestrator/prompts/review_overall.txt',
+                         'orchestrator/prompts/review_adjudicator.txt'})
 
     def test_numbering_keeps_every_posting_word_and_field(self):
         jobs = [{'job_id': 'D001', 'company': 'X', 'description': 'Python required.\n\nSQL a plus.  '}]

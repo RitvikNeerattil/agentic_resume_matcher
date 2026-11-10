@@ -1,0 +1,27 @@
+# For the optional backend project deployed from the repository root.
+# The frontend project uses web/.vercelignore with Root Directory = web.
+.git/
+.env*
+.venv*/
+.agents/
+.codex/
+.aws/
+.DS_Store
+**/__pycache__/
+**/*.pyc
+**/node_modules/
+**/.next/
+**/.vercel/
+**/.env*
+**/*.tsbuildinfo
+data/
+results/
+results_summary/
+colab/
+web/
+scripts/
+api/tests/
+shared/test_*.py
+*.pdf
+*.docx
+*.pptx

@@ -1,0 +1,6 @@
+# Optional loopback ports for developing Next.js or the Python API outside Docker.
+services:
+  api:
+    ports: ["127.0.0.1:8000:8000"]
+  redis:
+    ports: ["127.0.0.1:6379:6379"]

@@ -1,0 +1,5 @@
+resume_id,architecture,status,jobs,ndcg5,precision5,top1_relevant,random_precision5,seconds,calls,tokens,reviews,corrected_reviews,unknown_reviews
+P01,single,ok,20,0.5416940376974672,0.6,1.0,0.75,83.041083334,21,67386,20,7,7
+P01,orchestrated,ok,20,0.6043130938474478,0.8,1.0,0.75,400.23608895899997,65,253134,62,22,22
+P02,orchestrated,ok,9,0.0,0.0,0.0,0.2222222222222222,216.83872604100003,32,154841,29,26,26
+P02,single,ok,9,0.0,0.0,0.0,0.2222222222222222,52.13520649999998,10,44474,9,6,6

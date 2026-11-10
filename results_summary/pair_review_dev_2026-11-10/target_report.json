@@ -1,0 +1,47 @@
+{
+  "split": "dev",
+  "target_ndcg5": 0.8,
+  "architectures": {
+    "orchestrated": {
+      "resumes": 2,
+      "runs": 2,
+      "ndcg5": 0.3021565469237239,
+      "ci95": [
+        0.0,
+        0.6043130938474478
+      ],
+      "target_met_by_point_estimate": false,
+      "target_supported_by_interval": false,
+      "failed_runs": 0,
+      "review_assessments": 91,
+      "corrected_reviews": 48,
+      "unknown_reviews": 48
+    },
+    "single": {
+      "resumes": 2,
+      "runs": 2,
+      "ndcg5": 0.2708470188487336,
+      "ci95": [
+        0.0,
+        0.5416940376974672
+      ],
+      "target_met_by_point_estimate": false,
+      "target_supported_by_interval": false,
+      "failed_runs": 0,
+      "review_assessments": 29,
+      "corrected_reviews": 13,
+      "unknown_reviews": 13
+    }
+  },
+  "orchestrator_advantage": "not_established",
+  "note": "nDCG is ranking quality, not classification accuracy. Development results are exploratory.",
+  "paired_ndcg5_delta": 0.03130952807499032,
+  "paired_ci95": [
+    0.0,
+    0.06261905614998065
+  ],
+  "reliability": {
+    "single": 0.0,
+    "orchestrated": 0.0
+  }
+}

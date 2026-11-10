@@ -25,7 +25,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from shared.common import Client, ROOT, digest
+from shared.common import Client, ROOT, clean, digest
+from shared.assessment import fused_rows
 from orchestrator import match as orchestrated_match
 from single_agent import match as single_match
 
@@ -127,9 +128,18 @@ def build_pools(rows, resumes=30, min_pool=8, max_pool=20, min_relevant=2, seed=
 
 def cmd_build(args):
     rows = read_rows(args.inputs)
-    pools = build_pools(rows, args.resumes, args.min_pool, args.max_pool, args.min_relevant, args.seed)
-    if len(pools) < args.resumes:
-        print(f'Only {len(pools)} resumes met the pool rules (wanted {args.resumes}).')
+    extra = args.extra_dev
+    extra_eval = getattr(args, 'extra_eval', 0)
+    if extra < 0 or extra_eval < 0:
+        raise ValueError('Extra development/evaluation counts must be nonnegative')
+    total = args.resumes + extra + extra_eval
+    pools = build_pools(rows, total, args.min_pool, args.max_pool, args.min_relevant, args.seed)
+    for pool in pools[args.resumes:args.resumes + extra]:
+        pool['split'] = 'dev'
+    for pool in pools[args.resumes + extra:]:
+        pool.update(split='eval', evaluation_cohort='prospective')
+    if len(pools) < total:
+        print(f'Only {len(pools)} resumes met the pool rules (wanted {total}).')
     POOLS.parent.mkdir(parents=True, exist_ok=True)
     POOLS.write_text(''.join(json.dumps(p) + '\n' for p in pools), encoding='utf-8')
     sizes = [len(p['pool']) for p in pools]
@@ -152,23 +162,30 @@ def load_pools():
 def score(run, pool):
     """nDCG@5 (graded), precision@5 and top-1 hit; failed or invalid output scores 0."""
     gains = {j['job_id']: GAIN[j['label'].lower()] for j in pool}
-    ids = []
+    ids, seen = [], set()
     if run['status'] == 'ok':
         for m in run['output'].get('matches', [])[:5]:
-            if m.get('job_id') in gains and m['job_id'] not in ids:
-                ids.append(m['job_id'])
+            jid = m.get('job_id') if isinstance(m, dict) else None
+            if isinstance(jid, str) and jid in gains and jid not in seen:
+                ids.append(jid)
+                seen.add(jid)
+            else:
+                ids.append(None)  # invalid entries retain their original rank position
     discount = lambda i: 1 / math.log2(i + 2)
-    dcg = sum((2 ** gains[j] - 1) * discount(i) for i, j in enumerate(ids))
+    dcg = sum((2 ** gains[j] - 1) * discount(i) for i, j in enumerate(ids) if j is not None)
     ideal = sum((2 ** g - 1) * discount(i) for i, g in enumerate(sorted(gains.values(), reverse=True)[:5]))
     return {'ndcg5': dcg / ideal if ideal else 0.0,
-            'precision5': sum(gains[j] > 0 for j in ids) / 5,
-            'top1_relevant': float(bool(ids) and gains[ids[0]] > 0),
+            'precision5': sum(gains[j] > 0 for j in ids if j is not None) / 5,
+            'top1_relevant': float(bool(ids) and ids[0] is not None and gains[ids[0]] > 0),
             'random_precision5': sum(g > 0 for g in gains.values()) / len(gains)}
 
 
 def run_pools(pools, config, architectures, repetitions, output, transport=None, execute=True, resume_run=False):
     if repetitions < 1 or not pools:
         raise ValueError('Supply at least one pool and one repetition')
+    tuning_resumes = set(config.get('calibration', {}).get('resume_sha256', []))
+    if any(p['split'] == 'eval' and digest(clean(p['resume'])) in tuning_resumes for p in pools):
+        raise ValueError('Evaluation resumes overlap calibration data; use an independent evaluation set')
     runs_path = output / 'runs.jsonl'
     done = set()
     if runs_path.exists():
@@ -212,7 +229,8 @@ def run_pools(pools, config, architectures, repetitions, output, transport=None,
         random.Random(config['seed'] + int(p['resume_id'][1:]) * 10 + rep).shuffle(jobs)
         client = Client(config, transport)
         record = {'resume_id': p['resume_id'], 'split': p['split'], 'repetition': rep, 'architecture': arch,
-                  'size': len(jobs), 'job_order': [j['job_id'] for j in jobs]}
+                  'size': len(jobs), 'job_order': [j['job_id'] for j in jobs],
+                  'evaluation_cohort': p.get('evaluation_cohort', 'historical')}
         start = time.perf_counter()
         try:
             matcher = single_match if arch == 'single' else orchestrated_match
@@ -237,18 +255,24 @@ def summarize(runs, split='eval'):
             groups[r['architecture']].append(r)
     rows = []
     for arch, g in sorted(groups.items()):
-        tokens = [sum((c['usage'] or {}).get('prompt_tokens', 0) + (c['usage'] or {}).get('completion_tokens', 0)
-                      for c in r['calls']) for r in g]
+        tokens = [sum(c['usage']['prompt_tokens'] + c['usage']['completion_tokens'] for c in r['calls'])
+                  if all(c['usage'] and 'prompt_tokens' in c['usage'] and 'completion_tokens' in c['usage']
+                         for c in r['calls']) else None for r in g]
         costs = [r['cost_usd'] for r in g if r['cost_usd'] is not None]
+        assessments = [review for r in g for reviews in r.get('diagnostics', {}).get('pair_reviews', {}).values()
+                       for review in reviews.values()]
         rows.append({'architecture': arch, 'runs': len(g),
                      'ndcg5': statistics.mean(r['scores']['ndcg5'] for r in g),
                      'precision5': statistics.mean(r['scores']['precision5'] for r in g),
                      'top1_relevant': statistics.mean(r['scores']['top1_relevant'] for r in g),
                      'random_precision5': statistics.mean(r['scores']['random_precision5'] for r in g),
                      'median_seconds': statistics.median(r['seconds'] for r in g),
-                     'median_tokens': statistics.median(tokens),
+                     'median_tokens': statistics.median(tokens) if all(t is not None for t in tokens) else '',
                      'mean_cost_usd': statistics.mean(costs) if len(costs) == len(g) else '',
-                     'failure_rate': sum(r['status'] != 'ok' for r in g) / len(g)})
+                     'failure_rate': sum(r['status'] != 'ok' for r in g) / len(g),
+                     'review_assessments': len(assessments),
+                     'corrected_review_rate': sum(bool(r.get('validation_notes')) for r in assessments) / len(assessments) if assessments else '',
+                     'review_abstention_rate': sum(r['fit'] == 'unknown' for r in assessments) / len(assessments) if assessments else ''})
     paired = []
     by = defaultdict(dict)
     for r in runs:
@@ -268,12 +292,24 @@ VARIANTS = {
     'single_ranker': {'ranking_agents': 1},
     'serial': {'max_workers': 1},
     'parsed_only': {'include_full_resume': False},
+    'no_adjudication': {'max_adjudications': 0},
+    'reranker_only': {'review_weight': 0.0},
 }
 
 
 def variant_config(config, variant):
     result = copy.deepcopy(config)
+    pair_mode = result.get('orchestrator', {}).get('mode') == 'evidence_rerank'
+    if pair_mode and variant in ('no_presort', 'parsed_only'):
+        raise ValueError(variant + ' applies only to the historical listwise pipeline')
+    if not pair_mode and variant in ('reranker_only', 'no_adjudication'):
+        raise ValueError(variant + ' requires evidence_rerank mode')
     result['orchestrator'] = {**result.get('orchestrator', {}), **VARIANTS[variant]}
+    if pair_mode and variant == 'single_ranker':
+        result['orchestrator'].update(reviewer_count=1, max_adjudications=0)
+    if variant == 'reranker_only':
+        result['single_agent'] = {**result.get('single_agent', {}), 'review_weight': 0.0, 'reviews_enabled': False}
+        result['orchestrator']['reviews_enabled'] = False
     return result
 
 
@@ -298,14 +334,17 @@ def paired_interval(reference, candidate, seed=585):
 def benchmark_rows(experiments, split):
     """Compare like-for-like runs; failures remain zero rather than disappearing."""
     rows, references = [], {}
-    expected = None
+    expected = expected_order = None
     for name, config, runs in experiments:
         selected = [r for r in runs if r['split'] == split]
         keys = {(r['resume_id'], r['repetition'], r['architecture']) for r in selected}
         if expected is None:
             expected = keys
+            expected_order = {(r['resume_id'], r['repetition'], r['architecture']): r['job_order'] for r in selected}
         if not keys or keys != expected or len(keys) != len(selected):
             raise ValueError('Model comparisons require identical runs, architectures and repetitions')
+        if expected_order != {(r['resume_id'], r['repetition'], r['architecture']): r['job_order'] for r in selected}:
+            raise ValueError('Model comparisons require identical candidate shuffles')
         summaries, _ = summarize(selected, split=split)
         for summary in summaries:
             arch = summary['architecture']
@@ -321,7 +360,7 @@ def benchmark_rows(experiments, split):
 
 def cmd_benchmark(args):
     """Run paired model/pipeline variants; only development data selects a winner."""
-    pools = [p for p in load_pools() if p['split'] == args.split]
+    pools = select_pools(load_pools(), args.split, getattr(args, 'eval_cohort', 'all'))
     names = [p.stem for p in args.configs]
     if len(set(names)) != len(names):
         raise ValueError('Config filenames must have distinct stems')
@@ -355,16 +394,135 @@ def cmd_benchmark(args):
     else:
         report['note'] = 'Held-out comparison only; no model selected from evaluation labels.'
     (args.output / 'selection.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    for name, config, runs in experiments:
+        target = config.get('evaluation', {}).get('target_ndcg5', .8)
+        (args.output / name / 'target_report.json').write_text(
+            json.dumps(target_report(runs, split=args.split, target=target), indent=2) + '\n', encoding='utf-8')
     print(json.dumps(rows, indent=2))
 
 
-def by_pool_size(runs, edges=(12, 16)):
+def mean_interval(values, seed=585):
+    if len(values) < 2:
+        return ['', '']
+    rng = random.Random(seed)
+    means = sorted(statistics.mean(rng.choices(values, k=len(values))) for _ in range(2000))
+    return [means[49], means[1949]]
+
+
+def target_report(runs, split='eval', target=.8):
+    """Describe targets and paired evidence; never assume the requested winner."""
+    selected = [r for r in runs if r['split'] == split]
+    report = {'split': split, 'target_ndcg5': target, 'architectures': {},
+              'orchestrator_advantage': 'not_established',
+              'note': 'nDCG is ranking quality, not classification accuracy. Development results are exploratory.'}
+    cohorts = sorted({r.get('evaluation_cohort', 'historical') for r in selected})
+    report['evaluation_cohorts'] = cohorts if split == 'eval' else []
+    for arch in sorted({r['architecture'] for r in selected}):
+        group = [r for r in selected if r['architecture'] == arch]
+        by_resume = defaultdict(list)
+        for r in group:
+            by_resume[r['resume_id']].append(r['scores']['ndcg5'])
+        values = [statistics.mean(scores) for scores in by_resume.values()]
+        mean = statistics.mean(values)
+        interval = mean_interval(values)
+        report['architectures'][arch] = {'resumes': len(values), 'runs': len(group), 'ndcg5': mean,
+            'ci95': interval, 'target_met_by_point_estimate': mean >= target,
+            'target_supported_by_interval': interval[0] != '' and interval[0] >= target,
+            'failed_runs': sum(r['status'] != 'ok' for r in group)}
+        reviews = [review for r in group for items in r.get('diagnostics', {}).get('pair_reviews', {}).values() for review in items.values()]
+        report['architectures'][arch].update(review_assessments=len(reviews),
+            corrected_reviews=sum(bool(r.get('validation_notes')) for r in reviews),
+            unknown_reviews=sum(r['fit'] == 'unknown' for r in reviews))
+    single = [r for r in selected if r['architecture'] == 'single']
+    multi = [r for r in selected if r['architecture'] == 'orchestrated']
+    key = lambda r: (r['resume_id'], r['repetition'])
+    if single and multi and {key(r) for r in single} == {key(r) for r in multi}:
+        if len({key(r) for r in single}) != len(single) or len({key(r) for r in multi}) != len(multi):
+            raise ValueError('Duplicate architecture/repetition records cannot support a paired claim')
+        if {key(r): r['job_order'] for r in single} != {key(r): r['job_order'] for r in multi}:
+            raise ValueError('Architecture comparison requires identical candidate orders')
+        delta, low, high = paired_interval(single, multi)
+        report['paired_ndcg5_delta'] = delta
+        report['paired_ci95'] = [low, high]
+        # More accurate on this workload does not establish broader robustness.
+        if (split == 'eval' and cohorts == ['prospective'] and
+                len({r['resume_id'] for r in single}) >= 10 and low != '' and low > 0):
+            report['orchestrator_advantage'] = 'supported_on_this_evaluation_workload'
+        if split == 'eval' and cohorts != ['prospective']:
+            report['note'] += ' Historical or mixed evaluation cohorts are regression checks, not fresh generalization evidence.'
+        report['reliability'] = {arch: sum(r['status'] != 'ok' for r in group) / len(group)
+                                 for arch, group in (('single', single), ('orchestrated', multi))}
+    return report
+
+
+def cmd_calibrate(args):
+    """Tune review fusion on recorded dev predictions with no additional model calls."""
+    if args.output.exists():
+        raise ValueError('Calibration output exists; choose a new config filename')
+    if args.min_resumes < 2:
+        raise ValueError('Calibration requires at least two independent development resumes')
+    runs = [json.loads(line) for line in (args.directory / 'runs.jsonl').read_text(encoding='utf-8').splitlines()]
+    if not runs or any(r['split'] != 'dev' for r in runs):
+        raise ValueError('Calibration accepts development-only runs, never evaluation labels')
+    if len({r['resume_id'] for r in runs}) < args.min_resumes:
+        raise ValueError('Not enough independent development resumes for calibration')
+    if any(r['status'] != 'ok' or 'fusion' not in r['diagnostics'] for r in runs):
+        raise ValueError('Calibration requires complete successful pair-review runs; failures must be fixed and disclosed')
+    workload = load_pools()
+    pools = {p['resume_id']: p for p in workload}
+    manifest = json.loads((args.directory / 'manifest.json').read_text(encoding='utf-8'))
+    ids = {r['resume_id'] for r in runs}
+    expected_keys = {(rid, rep, arch) for rid in ids for rep in range(manifest['repetitions'])
+                     for arch in manifest['architectures']}
+    actual_keys = {(r['resume_id'], r['repetition'], r['architecture']) for r in runs}
+    if actual_keys != expected_keys or len(actual_keys) != len(runs):
+        raise ValueError('Calibration requires the complete scheduled runs for every architecture and repetition')
+    if digest([p for p in workload if p['resume_id'] in ids]) != manifest['workload_sha256']:
+        raise ValueError('Calibration workload is incomplete or changed from the recorded experiment')
+    for run in runs:
+        pool = pools[run['resume_id']]
+        if pool['split'] != 'dev':
+            raise ValueError('Development membership changed')
+        jobs = [{'job_id': j['job_id'], 'description': clean(j['description'])} for j in pool['pool']]
+        expected = digest({'resume': clean(pool['resume']), 'preferences': {}, 'jobs': sorted(jobs, key=lambda j: j['job_id'])})
+        if run['diagnostics']['reranker']['input_sha256'] != expected:
+            raise ValueError('Calibration inputs differ from the recorded model predictions')
+    config = json.loads((args.directory / 'config.json').read_text(encoding='utf-8'))
+    history = {}
+    for arch in sorted({r['architecture'] for r in runs}):
+        group = [r for r in runs if r['architecture'] == arch]
+        candidates = []
+        for weight in (0.0, .1, .25, .4, .6):
+            by_resume = defaultdict(list)
+            for r in group:
+                diag = r['diagnostics']
+                rows = fused_rows(diag['reranker']['scores'], diag['pair_reviews'], weight, diag['fusion']['min_votes'],
+                                  diag['fusion'].get('score_normalization', 'probability'))
+                prediction = {'status': 'ok', 'output': {'matches': [{'job_id': row['job_id']} for row in rows[:5]]}}
+                by_resume[r['resume_id']].append(score(prediction, pools[r['resume_id']]['pool'])['ndcg5'])
+            candidates.append({'review_weight': weight, 'dev_ndcg5': statistics.mean(
+                statistics.mean(values) for values in by_resume.values())})
+        # Exact ties favor the simplest (smallest) adjustment for BOTH systems.
+        best = min(candidates, key=lambda row: (-row['dev_ndcg5'], row['review_weight']))
+        section = 'single_agent' if arch == 'single' else 'orchestrator'
+        config.setdefault(section, {})['review_weight'] = best['review_weight']
+        history[arch] = candidates
+    config['calibration'] = {'source_runs_sha256': digest(runs), 'split': 'dev',
+                             'resumes': sorted({r['resume_id'] for r in runs}), 'grid': history,
+                             'resume_sha256': sorted({digest(clean(pools[r['resume_id']]['resume'])) for r in runs}),
+                             'note': 'Development fit only; fresh inference and held-out evaluation are required.'}
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
+    print(json.dumps(config['calibration'], indent=2))
+
+
+def by_pool_size(runs, edges=(12, 16), split='eval'):
     """nDCG@5 and time per architecture for small, medium and large pools (a stand-in for workload size)."""
     def bucket(n):
         return f'<= {edges[0]} jobs' if n <= edges[0] else (f'{edges[0] + 1}-{edges[1]} jobs' if n <= edges[1] else f'> {edges[1]} jobs')
     groups = defaultdict(list)
     for r in runs:
-        if r['split'] == 'eval':
+        if r['split'] == split:
             groups[(bucket(r['size']), r['architecture'])].append(r)
     return [{'pool_size': b, 'architecture': a, 'runs': len(g),
              'ndcg5': statistics.mean(r['scores']['ndcg5'] for r in g),
@@ -382,11 +540,14 @@ def write_csv(path, rows):
 
 def cmd_summarize(args):
     runs = [json.loads(line) for line in (args.directory / 'runs.jsonl').read_text(encoding='utf-8').splitlines()]
-    rows, paired = summarize(runs)
+    rows, paired = summarize(runs, split=args.split)
     write_csv(args.directory / 'comparison.csv', rows)
     write_csv(args.directory / 'paired_resumes.csv', paired)
-    sizes = by_pool_size(runs)
+    sizes = by_pool_size(runs, split=args.split)
     write_csv(args.directory / 'by_pool_size.csv', sizes)
+    config = json.loads((args.directory / 'config.json').read_text(encoding='utf-8')) if (args.directory / 'config.json').exists() else {}
+    (args.directory / 'target_report.json').write_text(json.dumps(
+        target_report(runs, split=args.split, target=config.get('evaluation', {}).get('target_ndcg5', .8)), indent=2) + '\n', encoding='utf-8')
     print(json.dumps(rows, indent=2))
     for row in sizes:
         print(row)
@@ -396,6 +557,13 @@ def cmd_summarize(args):
         losses = sum(d < 0 for d in diffs)
         print(f'paired nDCG@5 (orchestrated minus single) over {len(diffs)} resumes: mean {statistics.mean(diffs):+.3f}, '
               f'orchestrated better on {wins}, worse on {losses}')
+
+
+def select_pools(pools, split, eval_cohort='all'):
+    """Distinguish previously analyzed evaluation resumes from a reserved new cohort."""
+    return [p for p in pools if split in ('all', p['split']) and
+            (p['split'] != 'eval' or eval_cohort == 'all' or
+             p.get('evaluation_cohort', 'historical') == eval_cohort)]
 
 
 def main():
@@ -409,16 +577,24 @@ def main():
     b.add_argument('--max-pool', type=int, default=20)
     b.add_argument('--min-relevant', type=int, default=2)
     b.add_argument('--seed', type=int, default=585)
+    b.add_argument('--extra-dev', type=int, default=0, help='Append new development resumes without moving the original held-out resumes')
+    b.add_argument('--extra-eval', type=int, default=0, help='Reserve additional uninspected evaluation resumes after the appended dev resumes')
     r = sub.add_parser('run')
     r.add_argument('--config', type=Path, default=ROOT / 'shared/experiment.json')
     r.add_argument('--output', type=Path, required=True)
     r.add_argument('--architectures', choices=['single', 'orchestrated', 'both'], default='both')
     r.add_argument('--repetitions', type=int, default=1)
     r.add_argument('--split', choices=['dev', 'eval', 'all'], default='all')
+    r.add_argument('--eval-cohort', choices=['all', 'historical', 'prospective'], default='all')
     r.add_argument('--execute', action='store_true')
     r.add_argument('--resume', action='store_true')
     s = sub.add_parser('summarize')
     s.add_argument('directory', type=Path)
+    s.add_argument('--split', choices=['dev', 'eval'], default='eval')
+    c = sub.add_parser('calibrate', help='Choose fusion weights using recorded development-only pair reviews')
+    c.add_argument('directory', type=Path)
+    c.add_argument('--output', type=Path, required=True)
+    c.add_argument('--min-resumes', type=int, default=5)
     m = sub.add_parser('benchmark', help='Paired model and ablation comparison; dev selects, eval reports only')
     m.add_argument('--configs', nargs='+', type=Path, required=True)
     m.add_argument('--output', type=Path, required=True)
@@ -426,6 +602,7 @@ def main():
     m.add_argument('--variants', nargs='+', choices=sorted(VARIANTS), default=['full'])
     m.add_argument('--repetitions', type=int, default=3)
     m.add_argument('--split', choices=['dev', 'eval'], default='dev')
+    m.add_argument('--eval-cohort', choices=['all', 'historical', 'prospective'], default='all')
     m.add_argument('--execute', action='store_true')
     m.add_argument('--resume', action='store_true')
     args = parser.parse_args()
@@ -437,8 +614,10 @@ def main():
         cmd_summarize(args)
     elif args.command == 'benchmark':
         cmd_benchmark(args)
+    elif args.command == 'calibrate':
+        cmd_calibrate(args)
     else:
-        pools = [p for p in load_pools() if args.split in ('all', p['split'])]
+        pools = select_pools(load_pools(), args.split, args.eval_cohort)
         config = json.loads(args.config.read_text(encoding='utf-8'))
         run_pools(pools, config, args.architectures, args.repetitions, args.output,
                   execute=args.execute, resume_run=args.resume)

@@ -1,0 +1,13 @@
+# CLI uploads contain source only; Vercel creates and caches its own build.
+node_modules/
+.next/
+.env*
+.vercel/
+tests/
+test-results/
+playwright-report/
+playwright.config.ts
+*.tsbuildinfo
+Dockerfile
+.dockerignore
+.DS_Store

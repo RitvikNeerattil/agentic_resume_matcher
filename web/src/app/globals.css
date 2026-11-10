@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: #fff;
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: #fff;
+  --color-secondary: #eff1e9;
+  --color-secondary-foreground: #30493c;
+  --color-muted: #f1f1ec;
+  --color-muted-foreground: #71776e;
+  --color-accent: #eef2e8;
+  --color-accent-foreground: #205e4c;
+  --color-destructive: #b14335;
+  --color-destructive-foreground: #fff;
+  --color-border: #e3e5dd;
+  --color-input: #dce0d6;
+  --color-ring: #447b61;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 18px;
+  --font-sans: Arial, Helvetica, sans-serif;
+}
+:root {
+  --background: #f8f9f5;
+  --foreground: #28362f;
+  --card: #fff;
+  --primary: #205e4c;
+}
+* {
+  border-color: var(--color-border);
+}
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+[role="button"],
+select {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+button,
+a,
+input,
+textarea,
+[role="button"] {
+  outline-offset: 4px;
+}
+::selection {
+  background: #dae7c2;
+  color: #183b2e;
+}
+.display {
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -0.045em;
+  font-weight: 400;
+}
+.eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.dot-grid {
+  background-image: radial-gradient(#d6ded0 0.8px, transparent 0.8px);
+  background-size: 12px 12px;
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.enter {
+  animation: enter 0.4s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

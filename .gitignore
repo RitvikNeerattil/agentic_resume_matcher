@@ -1,6 +1,7 @@
 # public dataset and pools built from it (re-create with: python3 -m shared.rjdfit_eval download / build)
 data/rjdfit/
 data/rjdfit_workload/
+data/model_cache/
 # old local-only resume files from the first workload
 data/raw/
 # API key
@@ -13,3 +14,14 @@ results/
 .DS_Store
 .fuse_hidden*
 .mypy_cache/
+# Application dependencies, local settings and test artifacts
+.venv*/
+web/node_modules/
+web/.next/
+web/.env*
+!web/.env.example
+web/*.tsbuildinfo
+web/playwright-report/
+web/test-results/
+.vercel/
+web/.vercel/

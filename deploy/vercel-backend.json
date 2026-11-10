@@ -1,0 +1,24 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["iad1"],
+  "services": {
+    "api": {
+      "root": ".",
+      "entrypoint": "api/Dockerfile#base",
+      "functions": { "**": { "maxDuration": 30 } }
+    }
+  },
+  "rewrites": [
+    { "source": "/(.*)", "destination": { "service": "api" } }
+  ],
+  "daemons": {
+    "matcher": {
+      "root": ".",
+      "entrypoint": "api/Dockerfile#vercel-worker",
+      "command": ["python", "-m", "api.worker"],
+      "instances": { "iad1": 1 },
+      "resources": { "requests": { "memory": "4Gi" } },
+      "terminationGracePeriodSeconds": 1800
+    }
+  }
+}
