@@ -20,5 +20,11 @@
   "base_url": "http://127.0.0.1:11434",
   "context_tokens": 40960,
   "timeout_seconds": 1800,
-  "think": false
+  "think": false,
+  "orchestrator": {
+    "presort": false,
+    "ranking_agents": 1,
+    "max_workers": 1,
+    "include_full_resume": false
+  }
 }

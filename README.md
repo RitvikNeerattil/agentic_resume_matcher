@@ -3,9 +3,11 @@
 **Orchestrated vs. Single-Agent Resume-to-Job Matching**  
 CSCE 585: Machine Learning Systems | Fall 2026
 
-This project compares two ways to match a resume with job postings: a single LLM call and a workflow of specialized LLM workers. We measure whether splitting up the work improves recommendations enough to justify the extra latency and token cost. Neither approach is trained or fine-tuned. Both prompt the same frozen model.
+This project compares two ways to match a resume with job postings: a single LLM call and a workflow of specialized LLM workers. We measure whether splitting up the work improves recommendations enough to justify the extra latency and token cost. Neither approach is trained or fine-tuned. Both use frozen models; prompt revisions and model selection are evaluated separately from training.
 
-**Status:** Both matchers are implemented, tested offline and evaluated on the public [rjdfit dataset](#deviation-from-the-original-proposal) (28 held-out resumes, Qwen3 4B and Qwen3 14B on a Colab A100). Single-agent scored higher on nDCG@5 at both model sizes, but the gap is within noise, and multi-agent costs about 4x the time and 3x the tokens. See [Results on rjdfit](#results-on-rjdfit). The latest progress slides are in `progress_update_2026-10.pptx`.
+**Current implementation:** The accuracy profiles add lossless BM25 job presorting, full-resume verification, three ranking reviewers with majority support, and bounded parallel requests. A paired model/ablation benchmark is available. A two-resume development check completed: voting scored 0.404 nDCG@5 versus 0.455 with one ranker, so voting has no demonstrated accuracy benefit. These changes have no held-out accuracy results yet; the historical measurements below describe the earlier pipeline.
+
+**Historical benchmark:** Both matchers are implemented, tested offline and evaluated on the public [rjdfit dataset](#deviation-from-the-original-proposal) (28 held-out resumes, Qwen3 4B and Qwen3 14B on a Colab A100). Single-agent scored higher on nDCG@5 at both model sizes, but the gap is within noise, and multi-agent costs about 4x the time and 3x the tokens. See [Results on rjdfit](#results-on-rjdfit). The latest progress slides are in `progress_update_2026-10.pptx`.
 
 ## Deviation from the original proposal
 
@@ -22,7 +24,7 @@ What changed:
 | Workload size (RQ3) | 20 vs 50 jobs | Small, medium and large pools (<=12, 13-16, >16 jobs) |
 | Reuse ablation | 6 runs reusing extracted job requirements | Not part of the new evaluation |
 
-What did not change: the single-agent and orchestrated matchers, their prompts, the model, the output contract and the cost accounting.
+At the dataset switch, the matchers, prompts, model, output contract and cost accounting were unchanged. The later feedback-driven revision below changes prompts and the orchestrated architecture; it needs a fresh evaluation.
 
 Things to keep in mind when reading rjdfit results:
 - The dataset page has no card, so we cannot tell how the labels were produced (people, rules or an LLM). We should not call them "human labels" in the report unless we confirm that.
@@ -49,7 +51,18 @@ What the numbers say:
 
 Why the 4B orchestrated runs failed: on P03 and P17 the resume parser listed about 60 skills and hit its 2,000-token output cap, twice. The fix (in `shared/local_14b_experiment.json` and `orchestrator/prompts/resume.txt`) raises the cap to 4,000 tokens and asks for at most 15 skills. The 4B numbers above were produced before that fix; the 14B run used it and had no failures. Because the parser limits and the model both changed between the two runs, 4B versus 14B is not a clean model-size comparison.
 
-Caveats: one run per resume (no run-to-run variance), the dataset's labels are of unknown origin, and the ranker in the orchestrated pipeline sees the parsed resume facts, not the full resume (an untested idea is to give it the full resume).
+Caveats for these historical results: one run per resume (no run-to-run variance), labels of unknown origin, and the orchestrated ranker saw parsed facts rather than the full resume. The new accuracy profiles supply the full resume, but that change is not reflected in this table.
+
+### Feedback revision: development check (November 10, 2026)
+
+A new local Qwen3 4B run compared the three-reviewer profile with its single-ranker ablation on the same two development resumes. Both variants used BM25 ordering, full-resume context and the revised shared rubric. This is not a comparison with the one-call baseline or the historical pipeline.
+
+| Variant | nDCG@5 | Precision@5 | Failures | Median time | Median tokens |
+|---|---:|---:|---:|---:|---:|
+| Three reviewers with agreement | 0.404 | 0.400 | 0 of 2 | 145.5s | 105.1k |
+| One ranker, otherwise same profile | 0.455 | 0.500 | 0 of 2 | 75.2s | 28.7k |
+
+Both voting runs needed reconciliation. This small check does not support a claim that voting improves accuracy; the provisional development choice is the single-ranker variant. It does not isolate the other new features. Model comparison and held-out evaluation remain pending; 14B was not installed locally. Local timing includes possible server queueing/cache effects and is not comparable to the Colab table. [Development summaries, configs and caveats](results_summary/accuracy_dev_2026-11-10/README.md) are saved without raw dataset text.
 
 ### Results from the original workload (superseded)
 
@@ -66,9 +79,9 @@ Multi-agent was no more accurate at either size, was 4 to 6 times slower and use
 
 | Location | Purpose |
 |---|---|
-| [`orchestrator/`](orchestrator/) | Kevin's three-worker workflow, extraction validation and worker prompts. |
+| [`orchestrator/`](orchestrator/) | Presorting, parallel extraction, ranking reviewers, agreement checks and evidence validation. |
 | [`single_agent/`](single_agent/) | The one-call baseline. |
-| [`shared/`](shared/) | Model client and cost logging, the shared ranking prompt, model configs, the rjdfit evaluation (`rjdfit_eval.py`) and tests. |
+| [`shared/`](shared/) | Model client and cost logging, the shared ranking prompt, model configs, BM25 ordering, accuracy configs, the paired model/ablation evaluation (`rjdfit_eval.py`) and tests. See [shared/README.md](shared/README.md). |
 | [`colab/rjdfit_eval.ipynb`](colab/rjdfit_eval.ipynb) | Runs the whole rjdfit evaluation on a Colab GPU. |
 | [`results_summary/`](results_summary/) | Summary tables (comparison, per-resume, pool size, manifest) for the 4B and 14B runs. |
 | [`data/`](data/) | Where the downloaded dataset and built pools go (git-ignored). See [`data/README.md`](data/README.md). |
@@ -79,23 +92,26 @@ Multi-agent was no more accurate at either size, was 4 to 6 times slower and use
 Run these from the repository root (Python 3.9 or newer).
 
 ```sh
-python3 -m unittest shared.test_workflow shared.test_rjdfit        # offline tests, no model needed
+python3 -m unittest discover -s shared -p 'test_*.py'             # offline tests, no model needed
 pip install datasets
 python3 -m shared.rjdfit_eval download                              # saves data/rjdfit/*.csv
 python3 -m shared.rjdfit_eval build                                 # makes the 30 resume pools
-python3 -m shared.rjdfit_eval run --config shared/local_experiment.json --split dev --output results/dev --execute
-python3 -m shared.rjdfit_eval run --config shared/local_experiment.json --split eval --output results/eval --execute
-python3 -m shared.rjdfit_eval summarize results/eval
+python3 -m shared.rjdfit_eval run --config shared/accuracy_4b_experiment.json --split dev --output results/accuracy_dev --execute
+python3 -m shared.rjdfit_eval run --config shared/accuracy_4b_experiment.json --split eval --output results/accuracy_eval --execute
+python3 -m shared.rjdfit_eval summarize results/accuracy_eval
 ```
 
-Leave out `--execute` to print the plan without calling a model. `--resume` continues an interrupted run. Output folders are never overwritten.
+Leave out `--execute` to print the plan without calling a model. `--resume` continues an interrupted run only when config, workload, prompts, code, architectures and repetitions match its manifest. Use a new output folder for every changed experiment.
 
-For a GPU, open [`colab/rjdfit_eval.ipynb`](colab/rjdfit_eval.ipynb) in Colab, push your latest code first (it clones `origin/main`), pick a GPU runtime and choose **Run all**. It does the download, build, dev check, eval and summary, and saves runs to Google Drive.
+For a GPU, open [`colab/rjdfit_eval.ipynb`](colab/rjdfit_eval.ipynb) in Colab, push your latest code first (it clones `origin/main`), pick a GPU runtime and choose **Run all**. It defaults to the new 14B accuracy profile, enables up to three Ollama requests in parallel, and performs the download, build, dev check, eval and summary, saving runs to a separate Google Drive folder. Lower `PARALLEL` if GPU memory is insufficient.
 
-Pick the model with `--config`:
+Pick the model and pipeline with `--config`:
+
+- `shared/accuracy_4b_experiment.json` and `shared/accuracy_14b_experiment.json`: the new accuracy pipeline with Qwen3 4B or 14B, 40,960-token contexts, a 4,000-token parser cap, three ranking roles and at most three concurrent requests. Pull the matching model into Ollama before running. Neither profile has new held-out results yet.
+- The three older configs below explicitly retain the original single-ranker, sequential architecture. Current prompt and validation revisions still apply; historical results require their archived prompt/code snapshots.
 - `shared/local_experiment.json`: `qwen3:4b-instruct-2507-q4_K_M` through Ollama at `http://127.0.0.1:11434`. No API key. API charges are $0. Hardware and electricity are not measured.
 - `shared/local_14b_experiment.json`: `qwen3:14b-q4_K_M` (4-bit, thinking off, 40,960-token context) through Ollama, with the resume parser output cap raised to 4,000 tokens. Used for the 14B rerun; results go to a separate Drive folder.
-- `shared/experiment.json`: OpenAI `gpt-4.1-mini-2025-04-14`. Needs `OPENAI_API_KEY` in your shell or a git-ignored `.env`. Prices are dated October 6, 2026: $0.40 input, $0.10 cached input and $1.60 output per million tokens ([source](https://developers.openai.com/api/docs/models/gpt-4.1-mini)). The budget guard is $20 per invocation.
+- `shared/experiment.json`: OpenAI `gpt-4.1-mini-2025-04-14`. Needs `OPENAI_API_KEY` in your shell or a git-ignored `.env`. Prices are dated October 6, 2026: $0.40 input, $0.10 cached input and $1.60 output per million tokens ([source](https://developers.openai.com/api/docs/models/gpt-4.1-mini)). The budget guard is $20 per run command, checked between resumes.
 
 ## Team and responsibilities
 
@@ -113,6 +129,11 @@ Pick the model with `--config`:
 | Look into how Simplify matches candidates to jobs. | Accepted | Added a related-work note on its documented inputs. |
 | Explain how token costs will be calculated. | Accepted | Per-call accounting, described below. |
 | Find a labeled dataset and deviate from the proposal if needed. | Accepted | Switched to rjdfit. |
+| Add job presorting. | Implemented in accuracy profiles | Deterministic BM25 orders complete postings using resume text. Every job survives; dataset labels and model-generated scores are excluded. This avoids retrieval recall loss while testing candidate-order effects. |
+| Use ranking agents that must agree. | Implemented in accuracy profiles | Skills, constraints and overall reviewers vote independently. Every returned job needs at least two votes (configurable unanimity); reciprocal rank orders supported candidates. One bounded reconciliation round precedes an explicit failure if fewer than five jobs have support. |
+| Fine-tune prompts. | Implemented as prompt engineering | Shared evidence-first rubric, full-resume verification, explicit treatment of unknown qualifications, role prompts, and bounded extraction. No model weights are trained. |
+| Evaluate better models for jobs. | Comparison tooling implemented; 4B/14B comparison pending | Matched 4B/14B accuracy configs, per-worker model overrides with correct prices, and a paired development benchmark with nDCG@5 differences and bootstrap intervals. Choose using dev data; freeze settings before eval. |
+| Run independent work in parallel. | Implemented in accuracy profiles | Resume parsing and requirements extraction run together; independent ranking calls run together. At most three requests are active, with all retries and failures accounted for. Server/GPU capacity determines actual speedup. |
 
 ## Problem and motivation
 
@@ -138,26 +159,35 @@ A result favoring the single-agent approach is still a useful outcome.
 
 ## Approach
 
-Both methods get the same cleaned resume text, the same jobs and the same ranking prompt, and both return JSON with five ranked job IDs and short explanations grounded in the supplied text.
+Both methods get the same cleaned resume and complete candidate pool, share the core ranking rubric, and return exactly five distinct job IDs with short explanations. The accuracy pipeline adds role prompts, different candidate orders, evidence extraction and agreement checks; it is an enhanced system comparison rather than an architecture-only ablation.
 
 ```mermaid
 flowchart TD
-    A["Resume and its candidate jobs"] --> B["Shared text cleanup"]
-    B --> C["Single LLM call"]
-    B --> D["Python orchestrator"]
-    D --> E["Resume parser"]
-    E --> F["Batched job requirement extractor"]
-    F --> G["Scoring and ranking worker"]
-    C --> H["Top five jobs and explanations"]
-    G --> H
-    H --> I["Scoring against rjdfit labels and usage log"]
+    A[Resume and complete candidate pool] --> B[Shared text cleanup]
+    B --> C[Single LLM call]
+    B --> D[BM25 presort: retain every job]
+    D --> E[Resume parser]
+    D --> F[Batched requirement extractor]
+    E --> G[Full resume plus validated facts and complete postings]
+    F --> G
+    G --> H[Skills reviewer]
+    G --> I[Constraints reviewer]
+    G --> J[Overall reviewer]
+    H --> K[Majority support and reciprocal rank ordering]
+    I --> K
+    J --> K
+    K --> L{Five supported jobs?}
+    L -->|yes| M[Top five and explanations]
+    L -->|no| N[One reconciliation round; fail if still unresolved]
+    C --> M
+    M --> O[Label-based evaluation and usage accounting]
 ```
 
-**Single agent:** one prompt reads the resume and all candidate jobs and returns the ranking (`single_agent/`).
+**Single agent:** one prompt reads the resume and all candidate jobs (`single_agent/`).
 
-**Orchestrated:** a Python controller makes three sequential calls: parse the resume, extract requirements from all jobs in one batch, then rank using those outputs (`orchestrator/`). "Multi-agent" here means role-specific LLM workers in a fixed workflow.
+**Orchestrated accuracy profile:** BM25 presorts without removing jobs. Resume parsing and batched requirement extraction run independently. Three reviewers then see the full original resume, extracted evidence and complete postings. Initial votes are independent, and reviewers receive rotated candidate orders to reduce shared position bias. Each final job requires at least two of three top-five votes; agreement applies to selection, not exact rank or explanation. Reciprocal rank fusion orders eligible candidates. Insufficient support triggers one evidence-based reconciliation round; unresolved runs fail and score zero. Agreement is not proof of correctness, especially when reviewers share a model.
 
-**Reused components:** a fixed LLM, the standard-library HTTP client in `shared/common.py` and the public rjdfit dataset. No model training is planned. Resume rewriting, automatic applications and a production site are out of scope.
+**Reused components:** the standard-library client, accounting and rubric in `shared/`, plus rjdfit. No model training is planned. Resume rewriting, automatic applications and a production site are out of scope.
 
 ## Evaluation plan
 
@@ -165,7 +195,30 @@ flowchart TD
 
 `python3 -m shared.rjdfit_eval build` groups the dataset by resume. It keeps resumes that have at least 8 labeled jobs, at least 2 of them Potential or Good Fit, drops pairs whose duplicate rows disagree on the label, and samples up to 20 jobs per resume. It then picks 30 resumes (seed 585): the first 2 are dev and the other 28 are eval. Everything is deterministic, so the same inputs always give the same pools. The built pools are in `data/rjdfit_workload/pools.jsonl` (git-ignored, regenerate with the two commands above).
 
-Each run gives one matcher one resume plus that resume's pool, in a shuffled order that is paired across the two architectures. Both matchers see the full pool, with no retrieval. Failed or invalid runs score zero.
+Each run gives one matcher one resume plus that resume's pool, in a shuffled order that is paired across the two architectures. Both matchers see the full pool. The accuracy orchestrator changes candidate order but performs no candidate filtering. Failed, invalid or unresolved-consensus runs score zero.
+
+### Feedback revision: model selection and ablations
+
+Compare the same accuracy pipeline at both model sizes on the development split, with paired candidate shuffles and repeated runs:
+
+```sh
+python3 -m shared.rjdfit_eval benchmark \
+  --configs shared/accuracy_4b_experiment.json shared/accuracy_14b_experiment.json \
+  --split dev --repetitions 3 --output results/model_dev --execute
+```
+
+The command writes `model_comparison.csv`, provisional development choices in `selection.json`, and per-experiment resolved `config.json` files, manifests and raw runs. It includes failures, latency, tokens, cost, and paired nDCG@5 differences with bootstrap intervals by resume. The current dev split has only two resumes: these intervals and selections are exploratory, and repeated runs do not create more independent resumes. Temperature-zero repetitions may be identical.
+
+Use one model to isolate each new feature:
+
+```sh
+python3 -m shared.rjdfit_eval benchmark \
+  --configs shared/accuracy_4b_experiment.json \
+  --variants full no_presort single_ranker parsed_only serial \
+  --split dev --repetitions 3 --output results/ablation_dev --execute
+```
+
+Tune prompts and choose a model on dev only, then freeze the selected config and prompts and run `run --split eval` in a fresh directory. `benchmark --split eval` reports comparisons but never selects a model. All profiles in a benchmark need their models available; a missing model is a failed run, not evidence of poor semantic fit. Optional `worker_overrides` can vary only the job rankers while holding extraction fixed; see [shared/README.md](shared/README.md). Do not claim a significant accuracy improvement until paired evaluation supports it.
 
 ### Metrics
 
@@ -176,7 +229,7 @@ Each run gives one matcher one resume plus that resume's pool, in a shuffled ord
 | Top-1 hit rate | Whether the first pick is Potential or Good Fit. |
 | Latency | Wall-clock seconds per resume, including retries. Median is reported. |
 | Tokens and cost | Total tokens and estimated USD across every call and retry. |
-| Failure rate | Share of runs that still fail after one allowed retry. |
+| Failure rate | Share of runs that fail after per-call retries or unresolved ranking agreement. |
 
 We report per-architecture means, paired differences by resume (how many resumes the orchestrated version wins, loses and ties), and a breakdown by pool size (`by_pool_size.csv`).
 
@@ -210,11 +263,11 @@ Local Ollama runs have $0 API charges. Hardware and electricity are not measured
 | Messy resume and job text may break the orchestrator's line-ID evidence step | `shared/rjdfit_eval.py` splits text into short lines. Run the dev check first and read the failures. |
 | High random baseline (about 0.6 precision@5) makes precision hard to read | Use nDCG@5 as the main metric and always show the random baseline. |
 | Small model or long inputs cause failures or truncation | Dev check before the eval, one logged retry, and failures scored zero but kept in time and cost totals. |
-| API cost | Local model by default. The cloud config has a $20 per-invocation guard. |
+| API cost | Local model by default. The cloud config has a $20 guard checked between resume runs. In-flight calls can exceed it; each benchmark profile/variant has its own budget. |
 
 ## Reproducibility
 
-Each run's `manifest.json` records the config and prices, hashes of the workload and code, every prompt, and the start time. Raw model responses are saved under git-ignored `results/`, because they contain dataset text. Dependencies are the Python standard library for the matchers, plus `datasets` for the download and Ollama for local inference.
+Each run's `manifest.json` records the config and prices, hashes of the workload and code, every prompt, and the start time. Raw model responses are saved under git-ignored `results/`, because they contain dataset text. Diagnostics also preserve presort orders/scores, reviewer ballots, support counts and agreement rounds. Per-call logs identify the actual worker model and prices; concurrent calls are logged when they finish. Dependencies are the Python standard library for matching and evaluation, plus `datasets` for downloading and Ollama for local inference. Concurrency in Python overlaps requests; Ollama may serialize them unless configured with enough server and memory capacity.
 
 AI assistance materially contributed to the implementation, prompts, tests and these instructions.
 

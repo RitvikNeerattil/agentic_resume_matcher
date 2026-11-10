@@ -19,5 +19,11 @@
   "provider": "ollama",
   "base_url": "http://127.0.0.1:11434",
   "context_tokens": 131072,
-  "timeout_seconds": 1800
+  "timeout_seconds": 1800,
+  "orchestrator": {
+    "presort": false,
+    "ranking_agents": 1,
+    "max_workers": 1,
+    "include_full_resume": false
+  }
 }

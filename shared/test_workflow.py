@@ -96,7 +96,9 @@ class WorkflowTests(unittest.TestCase):
 
     def test_prompt_snapshot_covers_shared_and_orchestrator_prompts(self):
         self.assertEqual(set(prompt_snapshot()), {'shared/rank.txt',
-                         'orchestrator/prompts/resume.txt', 'orchestrator/prompts/requirements.txt'})
+                         'orchestrator/prompts/resume.txt', 'orchestrator/prompts/requirements.txt',
+                         'orchestrator/prompts/rank_skills.txt', 'orchestrator/prompts/rank_constraints.txt',
+                         'orchestrator/prompts/rank_overall.txt'})
 
     def test_numbering_keeps_every_posting_word_and_field(self):
         jobs = [{'job_id': 'D001', 'company': 'X', 'description': 'Python required.\n\nSQL a plus.  '}]

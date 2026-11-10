@@ -1,0 +1,7 @@
+{
+  "split": "dev",
+  "selection": {
+    "orchestrated": "accuracy_4b_experiment__single_ranker"
+  },
+  "note": "Development selection is provisional; freeze config and prompts before held-out evaluation."
+}

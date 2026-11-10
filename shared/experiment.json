@@ -16,5 +16,11 @@
   "price_source": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
   "seed": 585,
   "budget_usd": 20,
-  "provider": "openai"
+  "provider": "openai",
+  "orchestrator": {
+    "presort": false,
+    "ranking_agents": 1,
+    "max_workers": 1,
+    "include_full_resume": false
+  }
 }

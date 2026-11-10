@@ -1,0 +1,5 @@
+experiment,resume_id,split,status,jobs,ndcg5,precision5,top1_relevant,random_precision5,seconds,calls,tokens,consensus_rounds
+accuracy_4b_experiment__full,P01,dev,ok,20,0.34519134224686937,0.4,0.0,0.75,181.54309695799998,8,131852,2
+accuracy_4b_experiment__full,P02,dev,ok,9,0.46238363047462905,0.4,0.0,0.2222222222222222,109.38020133400002,8,78288,2
+accuracy_4b_experiment__single_ranker,P01,dev,ok,20,0.44685352999185635,0.6,0.0,0.75,103.25369545799998,3,36028,0
+accuracy_4b_experiment__single_ranker,P02,dev,ok,9,0.46238363047462905,0.4,0.0,0.2222222222222222,47.10816004100002,3,21297,0

@@ -12,6 +12,7 @@ the rankings against those labels. No hand labeling is needed.
 """
 import argparse
 import csv
+import copy
 import hashlib
 import json
 import math
@@ -166,6 +167,8 @@ def score(run, pool):
 
 
 def run_pools(pools, config, architectures, repetitions, output, transport=None, execute=True, resume_run=False):
+    if repetitions < 1 or not pools:
+        raise ValueError('Supply at least one pool and one repetition')
     runs_path = output / 'runs.jsonl'
     done = set()
     if runs_path.exists():
@@ -182,13 +185,24 @@ def run_pools(pools, config, architectures, repetitions, output, transport=None,
     print(f'{len(schedule)} runs over {len(pools)} resumes ({len(done)} already done)')
     if not execute:
         return
-    output.mkdir(parents=True, exist_ok=True)
-    (output / 'manifest.json').write_text(json.dumps({
+    manifest = {
         'config': config, 'workload_sha256': digest(pools), 'prompts': prompt_snapshot(),
         'code_sha256': {p.relative_to(ROOT).as_posix(): digest(p.read_text(encoding='utf-8'))
                         for d in ('shared', 'orchestrator', 'single_agent') for p in sorted((ROOT / d).glob('*.py'))}, 'architectures': methods,
-        'repetitions': repetitions, 'started_at': datetime.now(timezone.utc).isoformat()}, indent=2))
-    spent = 0.0
+        'repetitions': repetitions, 'started_at': datetime.now(timezone.utc).isoformat()}
+    manifest_path = output / 'manifest.json'
+    if runs_path.exists():
+        previous = json.loads(manifest_path.read_text(encoding='utf-8'))
+        for key in ('config', 'workload_sha256', 'prompts', 'code_sha256', 'architectures', 'repetitions'):
+            if previous.get(key) != manifest[key]:
+                raise ValueError('Cannot resume with changed ' + key + '; choose a new output directory')
+    else:
+        output.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+        (output / 'config.json').write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
+    spent = sum(c['cost_usd'] or 0 for r in
+                (map(json.loads, runs_path.read_text(encoding='utf-8').splitlines()) if runs_path.exists() else [])
+                for c in r['calls'])
     for p, rep, arch in schedule:
         if (p['resume_id'], rep, arch) in done:
             continue
@@ -206,7 +220,7 @@ def run_pools(pools, config, architectures, repetitions, output, transport=None,
             record['status'] = 'ok'
         except Exception as exc:
             record.update(status='failed', error=type(exc).__name__, output={'matches': []})
-        record.update(seconds=time.perf_counter() - start, calls=client.calls)
+        record.update(seconds=time.perf_counter() - start, calls=client.calls, diagnostics=client.diagnostics)
         known = all(c['cost_usd'] is not None for c in client.calls)
         record['cost_usd'] = sum(c['cost_usd'] for c in client.calls) if known else None
         record['scores'] = score(record, p['pool'])
@@ -216,10 +230,10 @@ def run_pools(pools, config, architectures, repetitions, output, transport=None,
         print(p['resume_id'], arch, record['status'], f"ndcg5={record['scores']['ndcg5']:.2f}", flush=True)
 
 
-def summarize(runs):
+def summarize(runs, split='eval'):
     groups = defaultdict(list)
     for r in runs:
-        if r['split'] == 'eval':
+        if r['split'] == split:
             groups[r['architecture']].append(r)
     rows = []
     for arch, g in sorted(groups.items()):
@@ -238,7 +252,7 @@ def summarize(runs):
     paired = []
     by = defaultdict(dict)
     for r in runs:
-        if r['split'] == 'eval':
+        if r['split'] == split:
             by[r['resume_id']].setdefault(r['architecture'], []).append(r['scores']['ndcg5'])
     for rid, d in sorted(by.items()):
         if 'single' in d and 'orchestrated' in d:
@@ -246,6 +260,102 @@ def summarize(runs):
                            'orchestrated_ndcg5': statistics.mean(d['orchestrated']),
                            'difference': statistics.mean(d['orchestrated']) - statistics.mean(d['single'])})
     return rows, paired
+
+
+VARIANTS = {
+    'full': {},
+    'no_presort': {'presort': False},
+    'single_ranker': {'ranking_agents': 1},
+    'serial': {'max_workers': 1},
+    'parsed_only': {'include_full_resume': False},
+}
+
+
+def variant_config(config, variant):
+    result = copy.deepcopy(config)
+    result['orchestrator'] = {**result.get('orchestrator', {}), **VARIANTS[variant]}
+    return result
+
+
+def paired_interval(reference, candidate, seed=585):
+    """Bootstrap mean paired differences by resume, keeping repetitions together."""
+    def grouped(runs):
+        groups = defaultdict(list)
+        for run in runs:
+            groups[run['resume_id']].append(run['scores']['ndcg5'])
+        return {rid: statistics.mean(values) for rid, values in groups.items()}
+    a, b = grouped(reference), grouped(candidate)
+    if set(a) != set(b) or not a:
+        raise ValueError('Model comparisons require identical resume sets')
+    differences = [b[rid] - a[rid] for rid in sorted(a)]
+    if len(differences) < 2:
+        return statistics.mean(differences), '', ''
+    rng = random.Random(seed)
+    means = sorted(statistics.mean(rng.choices(differences, k=len(differences))) for _ in range(2000))
+    return statistics.mean(differences), means[49], means[1949]
+
+
+def benchmark_rows(experiments, split):
+    """Compare like-for-like runs; failures remain zero rather than disappearing."""
+    rows, references = [], {}
+    expected = None
+    for name, config, runs in experiments:
+        selected = [r for r in runs if r['split'] == split]
+        keys = {(r['resume_id'], r['repetition'], r['architecture']) for r in selected}
+        if expected is None:
+            expected = keys
+        if not keys or keys != expected or len(keys) != len(selected):
+            raise ValueError('Model comparisons require identical runs, architectures and repetitions')
+        summaries, _ = summarize(selected, split=split)
+        for summary in summaries:
+            arch = summary['architecture']
+            group = [r for r in selected if r['architecture'] == arch]
+            references.setdefault(arch, (name, group))
+            reference_name, reference = references[arch]
+            delta, low, high = paired_interval(reference, group, config['seed'])
+            rows.append({'experiment': name, 'base_model': config['model'], 'split': split,
+                         **summary, 'reference': reference_name, 'paired_ndcg5_delta': delta,
+                         'delta_ci95_low': low, 'delta_ci95_high': high})
+    return rows
+
+
+def cmd_benchmark(args):
+    """Run paired model/pipeline variants; only development data selects a winner."""
+    pools = [p for p in load_pools() if p['split'] == args.split]
+    names = [p.stem for p in args.configs]
+    if len(set(names)) != len(names):
+        raise ValueError('Config filenames must have distinct stems')
+    experiments = []
+    for path in args.configs:
+        base = json.loads(path.read_text(encoding='utf-8'))
+        for variant in args.variants:
+            name = path.stem + '__' + variant
+            config = variant_config(base, variant)
+            directory = args.output / name
+            print(name, flush=True)
+            run_pools(pools, config, args.architectures, args.repetitions, directory,
+                      execute=args.execute, resume_run=args.resume)
+            if args.execute:
+                runs = [json.loads(line) for line in (directory / 'runs.jsonl').read_text(encoding='utf-8').splitlines()]
+                experiments.append((name, config, runs))
+    if not args.execute:
+        return
+    rows = benchmark_rows(experiments, args.split)
+    write_csv(args.output / 'model_comparison.csv', rows)
+    report = {'split': args.split, 'selection': {},
+              'note': 'Development selection is provisional; freeze config and prompts before held-out evaluation.'}
+    if args.split == 'dev':
+        for arch in sorted({row['architecture'] for row in rows}):
+            candidates = [row for row in rows if row['architecture'] == arch and row['failure_rate'] < 1]
+            if not candidates:
+                continue
+            best = min(candidates,
+                       key=lambda row: (-row['ndcg5'], row['failure_rate'], row['median_seconds'], row['experiment']))
+            report['selection'][arch] = best['experiment']
+    else:
+        report['note'] = 'Held-out comparison only; no model selected from evaluation labels.'
+    (args.output / 'selection.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+    print(json.dumps(rows, indent=2))
 
 
 def by_pool_size(runs, edges=(12, 16)):
@@ -309,6 +419,15 @@ def main():
     r.add_argument('--resume', action='store_true')
     s = sub.add_parser('summarize')
     s.add_argument('directory', type=Path)
+    m = sub.add_parser('benchmark', help='Paired model and ablation comparison; dev selects, eval reports only')
+    m.add_argument('--configs', nargs='+', type=Path, required=True)
+    m.add_argument('--output', type=Path, required=True)
+    m.add_argument('--architectures', choices=['single', 'orchestrated', 'both'], default='orchestrated')
+    m.add_argument('--variants', nargs='+', choices=sorted(VARIANTS), default=['full'])
+    m.add_argument('--repetitions', type=int, default=3)
+    m.add_argument('--split', choices=['dev', 'eval'], default='dev')
+    m.add_argument('--execute', action='store_true')
+    m.add_argument('--resume', action='store_true')
     args = parser.parse_args()
     if args.command == 'download':
         cmd_download(args)
@@ -316,6 +435,8 @@ def main():
         cmd_build(args)
     elif args.command == 'summarize':
         cmd_summarize(args)
+    elif args.command == 'benchmark':
+        cmd_benchmark(args)
     else:
         pools = [p for p in load_pools() if args.split in ('all', p['split'])]
         config = json.loads(args.config.read_text(encoding='utf-8'))

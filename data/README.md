@@ -25,6 +25,10 @@ One line per resume, built by `shared.rjdfit_eval build` (seed 585, 30 resumes b
 
 Build rules: at least 8 labeled jobs and at least 2 Potential or Good Fit per resume, up to 20 jobs per pool, and rows whose duplicates disagree on the label are dropped. Change them with `--resumes`, `--min-pool`, `--max-pool` and `--min-relevant`. The build prints pool sizes, the relevant share and the median number of resume lines.
 
+## Matching and tuning boundaries
+
+Dataset labels stay in the evaluator and are removed before either matcher is called. The accuracy orchestrator uses resume-to-posting BM25 only to order the full candidate pool; it never filters jobs or uses labels to presort them. Tune prompts and choose models on the dev split, then freeze settings for evaluation. There are currently only two dev resumes, so model selection is exploratory.
+
 ## Older workload
 
 The original hand-labeled workload (50 Greenhouse and Lever postings, 10 anonymized student resumes, 400 team labels, and the first benchmark reports) was removed from the repository. It is still in git history, and its results are summarized in the main README.

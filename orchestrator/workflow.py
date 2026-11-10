@@ -1,7 +1,9 @@
-"""Resume parsing, batched requirement extraction, then scoring and ranking."""
+"""Presorting, parallel evidence extraction, and evidence-grounded ranking votes."""
 from pathlib import Path
 
 from shared.common import clean, prepare_input
+from shared.presort import presort_jobs
+from .consensus import parallel, rank_consensus
 from .validation import validate
 
 PROMPTS = Path(__file__).resolve().parent / 'prompts'
@@ -20,9 +22,9 @@ def resume_schema(lines, provider='ollama'):
     skill = {'type': 'object', 'properties': {'name': {'type': 'string', 'minLength': 1}, 'evidence_id': item},
              'required': ['name', 'evidence_id'], 'additionalProperties': False}
     return {'type': 'object',
-            'properties': {'skills': {'type': 'array', 'items': skill},
-                           'education': {'type': 'array', 'items': item},
-                           'experience': {'type': 'array', 'items': item}},
+            'properties': {'skills': {'type': 'array', 'items': skill, 'maxItems': 15},
+                           'education': {'type': 'array', 'items': item, 'maxItems': 6},
+                           'experience': {'type': 'array', 'items': item, 'maxItems': 10}},
             'required': ['skills', 'education', 'experience'], 'additionalProperties': False}
 
 
@@ -38,6 +40,8 @@ def decode_resume(value, data, resume):
     for key in ('skills', 'education', 'experience'):
         if not isinstance(value.get(key), list):
             raise ValueError('Missing resume field: ' + key)
+        if len(value[key]) > {'skills': 15, 'education': 6, 'experience': 10}[key]:
+            raise ValueError('Too many entries in resume field: ' + key)
     if any(not isinstance(skill, dict) for skill in value['skills']):
         raise ValueError('Invalid skill')
     decoded = {'skills': [{'name': skill.get('name'), 'evidence': quote(skill.get('evidence_id'))}
@@ -52,7 +56,7 @@ def parse_resume(client, resume):
     lines = number_resume(resume)
     return client.call('resume', {'resume_lines': lines},
                        prompt=(PROMPTS / 'resume.txt').read_text(encoding='utf-8'),
-                       schema=resume_schema(lines, client.config.get('provider', 'openai')),
+                       schema=resume_schema(lines, client.worker_config('resume').get('provider', 'openai')),
                        validator=lambda value, data: decode_resume(value, data, resume))
 
 
@@ -134,11 +138,11 @@ def extract_requirements(client, jobs):
     data = {'jobs': numbered}
     return client.call('requirements', data,
                        prompt=(PROMPTS / 'requirements.txt').read_text(encoding='utf-8'),
-                       schema=requirements_schema(numbered, client.config.get('provider', 'openai')),
+                       schema=requirements_schema(numbered, client.worker_config('requirements').get('provider', 'openai')),
                        validator=lambda value, data: decode_requirements(value, data, original_jobs))
 
 
-def rank_jobs(client, parsed, preferences, jobs, requirements):
+def rank_jobs(client, parsed, preferences, jobs, requirements, resume=None, settings=None):
     numbered = number_jobs(jobs)
     selected = {row['job_id']: row for row in requirements['jobs']}
     compact = []
@@ -155,16 +159,45 @@ def rank_jobs(client, parsed, preferences, jobs, requirements):
                 raise ValueError('Requirement evidence must match a complete source line')
             row[field] = list(dict.fromkeys(source_ids[quote] for quote in quotes))
         compact.append(row)
-    return client.call('rank', {'resume_facts': parsed, 'preferences': preferences,
-                               'jobs': numbered, 'requirements': {'jobs': compact},
-                               'evidence_note': 'Requirements reference evidence_id values in that same job\'s '
+    data = {'resume_facts': parsed, 'preferences': preferences,
+            'jobs': numbered, 'requirements': {'jobs': compact},
+            'evidence_note': 'Requirements reference evidence_id values in that same job\'s '
                                                 'description_lines. Each line contains its complete original text. '
-                                                'Read those texts and all other supplied job facts to rank fit.'})
+                            'Read those texts and all other supplied job facts to rank fit.'}
+    if resume is not None:
+        data['resume'] = resume
+    settings = settings or {}
+    if settings.get('ranking_agents', 3) == 1:
+        return client.call('rank', data)
+    return rank_consensus(client, data, max_workers=settings.get('max_workers', 3),
+                          min_votes=settings.get('min_votes', 2), max_rounds=settings.get('max_rounds', 2))
 
 
 def match(client, resume, preferences, jobs, requirements=None):
     data = prepare_input(resume, preferences, jobs)
-    parsed = parse_resume(client, data['resume'])
-    extracted = requirements if requirements is not None else extract_requirements(client, data['jobs'])
+    settings = client.config.get('orchestrator', {})
+    for name, choices in (('ranking_agents', (1, 3)), ('max_workers', (1, 2, 3)),
+                          ('min_votes', (2, 3)), ('max_rounds', (1, 2))):
+        if name in settings and (type(settings[name]) is not int or settings[name] not in choices):
+            raise ValueError('Invalid orchestrator setting: ' + name)
+    for name in ('presort', 'include_full_resume'):
+        if name in settings and type(settings[name]) is not bool:
+            raise ValueError('Invalid orchestrator setting: ' + name)
+    if settings.get('presort', True):
+        data['jobs'], scores = presort_jobs(data['resume'], data['jobs'])
+        client.diagnostics['presort'] = {'method': 'bm25', 'scores': scores,
+                                         'job_order': [j['job_id'] for j in data['jobs']],
+                                         'retained': len(data['jobs'])}
+    if requirements is None:
+        parsed, extracted = parallel([lambda: parse_resume(client, data['resume']),
+                                      lambda: extract_requirements(client, data['jobs'])],
+                                     settings.get('max_workers', 3))
+    else:
+        # Validate reused evidence before spending a model call on parsing.
+        validate('requirements', requirements, {'jobs': data['jobs']})
+        extracted = requirements
+        parsed = parse_resume(client, data['resume'])
     validate('requirements', extracted, {'jobs': data['jobs']})
-    return rank_jobs(client, parsed, preferences, data['jobs'], extracted)
+    return rank_jobs(client, parsed, preferences, data['jobs'], extracted,
+                     resume=data['resume'] if settings.get('include_full_resume', True) else None,
+                     settings=settings)
