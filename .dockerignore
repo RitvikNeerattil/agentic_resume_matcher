@@ -4,6 +4,7 @@
 **/*.pyc
 .venv*
 web
+desktop
 data
 results
 results_summary

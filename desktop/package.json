@@ -1,0 +1,72 @@
+{
+  "name": "shortlist-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shortlist desktop app: the web/ frontend running inside Electron",
+  "main": "src/main.js",
+  "author": "CSCE 585 team",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.9"
+  },
+  "scripts": {
+    "build:web": "node scripts/prepare-web.mjs",
+    "dev": "npm run build:web && electron .",
+    "start": "electron .",
+    "test": "node --test tests/unit/*.test.js",
+    "test:e2e": "playwright test",
+    "pack": "npm run build:web && electron-builder --dir",
+    "dist": "npm run build:web && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "edu.sc.csce585.shortlist",
+    "productName": "Shortlist",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Shortlist-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Shortlist"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "category": "Office"
+    },
+    "afterPack": "scripts/after-pack.js"
+  }
+}

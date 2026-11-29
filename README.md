@@ -13,12 +13,26 @@ This project compares a single LLM reviewer role with a workflow of specialized 
 
 The repository now includes **Shortlist**, a Next.js + shadcn/ui frontend with PDF/DOCX/TXT resume upload, optional preferences, five ranked jobs, source-grounded review findings in live mode, side-by-side comparison, export and deletion. A FastAPI API, private Redis queue and separate RQ worker connect it to both existing pipelines without keeping an HTTP request open during inference.
 
+**Browser (Docker):**
+
 ```sh
 python3 scripts/setup_app.py
 docker compose up --build
 ```
 
 Open `http://localhost:3000`. Setup preserves existing `.env` credentials. The default **demo mode** uses text overlap and clearly labeled fictional roles, so the interface works without model downloads. Enable live models and upload real job postings to use the existing matching system; the app does not search job boards or use research evaluation pools as a live catalog. Application rankings are not hiring probabilities and do not establish new benchmark results.
+
+**Desktop app (Electron):** the same frontend runs as a Windows desktop app from [`desktop/`](desktop/). Start the API with its port published, then launch the app (Node 20.9 or newer):
+
+```sh
+python3 scripts/setup_app.py
+docker compose -f compose.yaml -f compose.dev.yaml up --build -d redis api worker
+cd desktop
+npm ci
+npm run dev
+```
+
+On first launch, enter the API URL (default `http://127.0.0.1:8000`) and the `API_SECRET` from `.env`, then choose **Test connection** and **Save**. The secret is encrypted with the operating system's secure storage and is passed only to the app's embedded server, never to the page. `npm run dist` on Windows builds an installer. See the [desktop README](desktop/README.md).
 
 See the [frontend README](web/README.md), [API and catalog format](api/README.md), and [Docker/live inference/Vercel deployment guide](deploy/README.md). Docker packages the complete local stack. Vercel configuration covers the frontend and an optional container API/worker-daemon template with managed Redis; deployment has not been performed.
 
@@ -121,11 +135,14 @@ Multi-agent was no more accurate at either size, was 4 to 6 times slower and use
 | [`single_agent/`](single_agent/) | Shared-reranker pipeline with one overall reviewer per pair, plus the historical one-call baseline. |
 | [`shared/`](shared/) | Frozen neural reranker, source-cited pair assessments, shared prompts, model/accounting clients, development calibration, paired evaluation and tests. See [shared/README.md](shared/README.md). |
 | [`colab/rjdfit_eval.ipynb`](colab/rjdfit_eval.ipynb) | Runs the whole rjdfit evaluation on a Colab GPU. |
+| [`web/`](web/), [`desktop/`](desktop/) | Shortlist frontend (Next.js) and its Electron desktop wrapper. |
 | [`results_summary/`](results_summary/) | Version-labeled comparison tables, per-resume metrics and manifests; raw source text stays outside version control. |
 | [`data/`](data/) | Where the downloaded dataset and built pools go (git-ignored). See [`data/README.md`](data/README.md). |
 | [`progress_update_2026-10.pptx`](progress_update_2026-10.pptx), [`585 Presentation.pptx`](585%20Presentation.pptx) | Progress update and original proposal slides. |
 
 ## Quick start
+
+To try the app rather than the research evaluation, see [Resume matching web app](#resume-matching-web-app) (browser or desktop).
 
 Run these from the repository root (Python 3.9 or newer).
 

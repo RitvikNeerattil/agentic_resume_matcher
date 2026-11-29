@@ -1,0 +1,5 @@
+node_modules/
+web-server/
+dist/
+test-results/
+playwright-report/

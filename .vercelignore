@@ -19,6 +19,7 @@ results/
 results_summary/
 colab/
 web/
+desktop/
 scripts/
 api/tests/
 shared/test_*.py
