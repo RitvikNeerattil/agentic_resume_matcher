@@ -10,7 +10,7 @@ from threading import Barrier, Lock
 from unittest.mock import patch
 
 from orchestrator import match
-from shared.assessment import finish, fused_rows, review_signal, source_data, validate_review
+from shared.assessment import finish, fused_rows, review_signal, shorten, source_data, validate_review
 from shared.common import Client, ROOT, digest
 from shared.reranker import pair_texts, score_jobs, token_windows, validate_scores
 from shared.rjdfit_eval import (build_pools, cmd_build, cmd_calibrate, run_pools, score,
@@ -307,6 +307,25 @@ class EvaluationIntegrityTests(unittest.TestCase):
         config['calibration'] = {'resume_sha256': [digest(pools[-1]['resume'])]}
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             run_pools(pools, config, 'both', 1, Path(tmp) / 'blocked', execute=False)
+
+
+
+
+class ShortenTest(unittest.TestCase):
+    def test_short_text_is_unchanged(self):
+        self.assertEqual(shorten('Good fit for Python work.'), 'Good fit for Python work.')
+
+    def test_long_text_ends_on_a_full_sentence(self):
+        text = 'Strong match in backend skills and testing. ' * 7 + 'Gap: the job requires two years of experience and more.'
+        out = shorten(text)
+        self.assertLessEqual(len(out), 300)
+        self.assertTrue(out.endswith('testing.'))
+
+    def test_long_sentence_is_cut_at_a_word_with_ellipsis(self):
+        text = 'word ' * 100
+        out = shorten(text)
+        self.assertLessEqual(len(out), 300)
+        self.assertTrue(out.endswith('word…'))
 
 
 if __name__ == '__main__':

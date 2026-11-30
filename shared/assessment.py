@@ -6,6 +6,9 @@ from shared.common import ROOT, clean, validate_rank
 FIT = {'poor': 0.0, 'potential': .5, 'good': 1.0, 'unknown': None}
 ROLES = ('skills', 'requirements', 'evidence')
 
+# Ollama enforces the schema while generating, so a tight cap cuts the model off mid-word.
+REVIEW_EXPLANATION_LIMIT = 600
+
 
 def source_data(resume, preferences, job, parsed=None, requirements=None):
     """Whitelist source fields: no labels, model scores, ranks or peer opinions."""
@@ -35,7 +38,8 @@ def review_schema(data, provider):
     return {'type': 'object', 'properties': {
         'fit': {'type': 'string', 'enum': list(FIT)},
         'findings': {'type': 'array', 'items': finding, 'minItems': 1, 'maxItems': 4},
-        'explanation': {'type': 'string', 'minLength': 1, 'maxLength': 300}},
+        # Room to finish a sentence; the final match explanation is shortened to 300 at a boundary.
+        'explanation': {'type': 'string', 'minLength': 1, 'maxLength': REVIEW_EXPLANATION_LIMIT}},
         'required': ['fit', 'findings', 'explanation'], 'additionalProperties': False}
 
 
@@ -43,8 +47,8 @@ def validate_review(value, data):
     if not isinstance(value, dict) or set(value) != {'fit', 'findings', 'explanation'} or value.get('fit') not in FIT:
         raise ValueError('Return fit, findings and explanation using the review schema')
     explanation = value['explanation']
-    if not isinstance(explanation, str) or not explanation.strip() or len(explanation) > 300:
-        raise ValueError('Review explanation must contain 1 to 300 characters')
+    if not isinstance(explanation, str) or not explanation.strip() or len(explanation) > REVIEW_EXPLANATION_LIMIT:
+        raise ValueError(f'Review explanation must contain 1 to {REVIEW_EXPLANATION_LIMIT} characters')
     findings = value['findings']
     if not isinstance(findings, list) or not 1 <= len(findings) <= 4:
         raise ValueError('Review must contain one to four decisive findings')
@@ -127,6 +131,22 @@ def fused_rows(scores, assessments, weight, min_votes, normalization='probabilit
     return sorted(rows, key=lambda row: (-row['final_score'], row['job_id']))
 
 
+def shorten(text, limit=300):
+    """Fit text to limit, ending on a full sentence where possible, never mid-word."""
+    text = ' '.join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(mark) for mark in ('. ', '! ', '? '))
+    if end >= limit // 2:
+        return cut[:end + 1]
+    if text[limit] == ' ':
+        cut = cut.rstrip()
+    elif ' ' in cut:
+        cut = cut[:cut.rfind(' ')]
+    return cut[:limit - 1].rstrip(' ,;:-') + '…'
+
+
 def finish(client, jobs, scores, assessments, *, min_votes, weight=None):
     if weight is None:
         weight = client.config.get('fusion', {}).get('review_weight', .25)
@@ -145,7 +165,7 @@ def finish(client, jobs, scores, assessments, *, min_votes, weight=None):
                 explanation = 'Reviewers differ on fit. ' + explanation
         else:
             explanation = 'Semantic relevance to the supplied resume; qualifications have not been independently verified.'
-        matches.append({'job_id': row['job_id'], 'explanation': explanation[:300]})
+        matches.append({'job_id': row['job_id'], 'explanation': shorten(explanation)})
     client.diagnostics['pair_reviews'] = assessments
     client.diagnostics['fusion'] = {'review_weight': weight, 'min_votes': min_votes,
                                     'score_normalization': normalization, 'rows': rows}
