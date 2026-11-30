@@ -2,6 +2,8 @@
 data/rjdfit/
 data/rjdfit_workload/
 data/model_cache/
+# fitted scorer holds bag-of-words vectors derived from dataset resumes
+data/scorer/
 # old local-only resume files from the first workload
 data/raw/
 # API key

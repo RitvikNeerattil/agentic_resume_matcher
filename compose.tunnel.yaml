@@ -1,0 +1,18 @@
+# Optional overlay: publish the private API through a Cloudflare quick tunnel so a
+# Vercel-hosted frontend can reach a backend running on this machine.
+#
+#   docker compose -f compose.yaml -f compose.tunnel.yaml up --build -d
+#   docker compose -f compose.yaml -f compose.tunnel.yaml logs tunnel   # prints the https://*.trycloudflare.com URL
+#
+# The URL changes whenever the tunnel container restarts; update MATCH_API_URL in
+# Vercel and redeploy when it does. Every API route except /health still requires
+# the API_SECRET bearer token. A quick tunnel needs no Cloudflare account and has
+# no uptime guarantee; use a named tunnel for anything long-lived.
+services:
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: [tunnel, --no-autoupdate, --url, "http://api:8000"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]

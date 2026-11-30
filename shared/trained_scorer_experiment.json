@@ -1,0 +1,47 @@
+{
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "temperature": 0,
+  "output_limits": {
+    "resume": 4000,
+    "requirements": 14000,
+    "rank": 2000,
+    "baseline": 2000,
+    "review": 1400
+  },
+  "prices_per_million": {
+    "input": 0,
+    "cached_input": 0,
+    "output": 0
+  },
+  "price_date": "2026-10-06",
+  "price_source": "Local Ollama inference: no API token billing; hardware/electricity costs unmeasured",
+  "seed": 585,
+  "budget_usd": 20,
+  "provider": "ollama",
+  "base_url": "http://127.0.0.1:11434",
+  "context_tokens": 40960,
+  "timeout_seconds": 1800,
+  "orchestrator": {
+    "mode": "evidence_rerank",
+    "max_workers": 3,
+    "agreement_votes": 2,
+    "max_adjudications": 2
+  },
+  "single_agent": {
+    "mode": "evidence_rerank",
+    "max_workers": 3
+  },
+  "reranker": {
+    "enabled": true,
+    "backend": "trained",
+    "model_path": "data/scorer/model.json"
+  },
+  "fusion": {
+    "review_weight": 0.25,
+    "score_normalization": "percentile"
+  },
+  "evaluation": {
+    "target_ndcg5": 0.8
+  },
+  "experiment_note": "Trained history scorer shared by both pipelines. It is fitted to rjdfit labels and relies on label history of postings seen in training; results do not transfer to unseen postings."
+}

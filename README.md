@@ -116,6 +116,22 @@ A new local Qwen3 4B run compared the three-reviewer profile with its single-ran
 
 Both voting runs needed reconciliation. This small check does not support a claim that voting improves accuracy; the provisional development choice is the single-ranker variant. It does not isolate the other new features. Model comparison and held-out evaluation remain pending; 14B was not installed locally. Local timing includes possible server queueing/cache effects and is not comparable to the Colab table. [Development summaries, configs and caveats](results_summary/accuracy_dev_2026-11-10/README.md) are saved without raw dataset text.
 
+### Trained history scorer: scorer-only check (November 12, 2026)
+
+`shared/trained_scorer_experiment.json` swaps the frozen reranker for a small scorer **fitted to rjdfit labels** (`shared/trained_scorer.py`). This departs from the "nothing is trained" premise above and applies only to that config. With LLM reviews disabled it scored nDCG@5 **0.785 in resume-grouped cross-validation (250 pools, interval 0.754 to 0.813)**, 0.816 on 10 dev pools, 0.780 on the original 28 eval pools and 0.751 on the 12 prospective pools. Random ordering scores about 0.46 and the best frozen LLM pipeline 0.568 on the original 28.
+
+Most of the gain comes from a dataset regularity: rjdfit reuses 351 postings, and how often other resumes were labeled a fit for a posting predicts its label without reading the resume (0.76 to 0.82 alone). The scorer does not transfer to unseen postings, so the web application keeps the frozen reranker. The 0.80 target is not established and the two architectures are identical in this check.
+
+Both full pipelines (this scorer plus Qwen3 4B reviews at review weight 0.25) were then run on the 10 dev pools, with no failed runs:
+
+| Dev, 10 resumes | nDCG@5 | 95% interval | Median time | Median tokens |
+|---|---:|---|---:|---:|
+| Scorer alone, no LLM | 0.816 | 0.738 to 0.896 | under 1s | 0 |
+| Orchestrated with reviews | 0.793 | 0.730 to 0.860 | 2,571s | 260,040 |
+| Single agent with reviews | 0.772 | 0.672 to 0.866 | 593s | 53,391 |
+
+**The reviews did not improve the scorer's ranking.** Orchestrated minus single was +0.021 (interval -0.026 to +0.083; better on 2 resumes, worse on 3, tied on 5), so no orchestrator advantage is established, at about 4.3 times the time and 4.9 times the tokens. Development calibration chose review weight 0.0 for both architectures, which makes them identical to the scorer. Reviewers abstained on 51% (single) and 60% (orchestrated) of assessments. Timing is from a 6 GB laptop GPU shared with the deployed stack and is not comparable to the Colab tables. No held-out run was made with reviews. [Details and caveats](results_summary/trained_scorer_2026-11-12/README.md).
+
 ### Results from the original workload (superseded)
 
 Before the switch we ran the full 96-run comparison on our own 400 labels (Qwen3 4B through Ollama on a Colab A100). The raw files were removed from the repo and remain in git history. Summary:

@@ -78,7 +78,7 @@ def structure(text, limit=300):
 
 
 def read_rows(paths):
-    csv.field_size_limit(sys.maxsize)
+    csv.field_size_limit(min(sys.maxsize, 2 ** 31 - 1))  # a C long is 32-bit on Windows
     rows = []
     for path in paths:
         with open(path, encoding='utf-8', newline='') as stream:
@@ -559,6 +559,70 @@ def cmd_summarize(args):
               f'orchestrated better on {wins}, worse on {losses}')
 
 
+def training_pairs(rows, pools):
+    """Consistently labeled pairs for resumes that appear in NO dev or eval pool."""
+    reserved = {clean(p['resume']) for p in pools}
+    labels = {}
+    for r in rows:
+        resume = clean(structure(r['resume_text']))
+        if resume not in reserved:
+            labels.setdefault((resume, clean(structure(r['job_description_text']))), set()).add(GAIN[r['label'].strip().lower()])
+    by_resume = defaultdict(dict)
+    for (resume, job), seen in labels.items():
+        if len(seen) == 1:
+            by_resume[resume][job] = next(iter(seen))
+    return dict(by_resume)
+
+
+def scorer_cross_validation(by_resume, folds=5, seed=585):
+    """Refit on four fifths of the training resumes and rank pools for the rest."""
+    from shared.trained_scorer import HistoryScorer, fit
+    order = sorted(by_resume)
+    random.Random(seed).shuffle(order)
+    names = {0: 'No Fit', 1: 'Potential Fit', 2: 'Good Fit'}
+    values = []
+    for fold in range(folds):
+        held = set(order[fold::folds])
+        scorer = HistoryScorer(fit({r: jobs for r, jobs in by_resume.items() if r not in held}, seed))
+        rng = random.Random(seed + fold)
+        for resume in sorted(held):
+            jobs = sorted(by_resume[resume])
+            rng.shuffle(jobs)
+            jobs = jobs[:20]
+            # Same eligibility rule as the evaluation pools.
+            if len(jobs) < 8 or sum(by_resume[resume][j] > 0 for j in jobs) < 2:
+                continue
+            pool = [{'job_id': f'J{i:02}', 'description': job, 'label': names[by_resume[resume][job]]}
+                    for i, job in enumerate(jobs)]
+            ranked = sorted(scorer.score(resume, {}, pool), key=lambda row: (-row['score'], row['job_id']))
+            run = {'status': 'ok', 'output': {'matches': [{'job_id': row['job_id']} for row in ranked[:5]]}}
+            values.append(score(run, pool)['ndcg5'])
+        print(f'cross-validation fold {fold + 1}/{folds} done', flush=True)
+    return {'pools': len(values), 'ndcg5': statistics.mean(values), 'ci95': mean_interval(values, seed), 'folds': folds}
+
+
+def cmd_train_scorer(args):
+    """Fit the trained pair scorer on labeled rjdfit rows outside every dev/eval pool."""
+    from shared.trained_scorer import fit
+    if args.output.exists():
+        raise ValueError('Scorer output exists; choose a new filename so earlier runs stay reproducible')
+    pools = load_pools()
+    by_resume = training_pairs(read_rows(args.inputs), pools)
+    reserved = {digest(clean(p['resume'])) for p in pools}
+    if any(digest(resume) in reserved for resume in by_resume):
+        raise ValueError('Training resumes overlap dev/eval pools')
+    artifact = fit(by_resume, args.seed)
+    artifact['training'].update(excluded_pool_resumes=len(pools), workload_sha256=digest(pools),
+        note='Fitted to rjdfit labels. History features exist only for postings seen in training.')
+    if not args.skip_cv:
+        artifact['training']['cross_validation'] = scorer_cross_validation(by_resume, seed=args.seed)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(artifact), encoding='utf-8')
+    print(json.dumps(artifact['training'], indent=2))
+    print(json.dumps({name: dict(zip(artifact['features'], (round(w, 3) for w in head['weights'])))
+                      for name, head in artifact['heads'].items()}, indent=2))
+
+
 def select_pools(pools, split, eval_cohort='all'):
     """Distinguish previously analyzed evaluation resumes from a reserved new cohort."""
     return [p for p in pools if split in ('all', p['split']) and
@@ -605,8 +669,15 @@ def main():
     m.add_argument('--eval-cohort', choices=['all', 'historical', 'prospective'], default='all')
     m.add_argument('--execute', action='store_true')
     m.add_argument('--resume', action='store_true')
+    t = sub.add_parser('train-scorer', help='Fit the trained pair scorer on resumes outside every dev/eval pool')
+    t.add_argument('inputs', nargs='*', type=Path, default=[DATA / 'rjdfit_train.csv', DATA / 'rjdfit_test.csv'])
+    t.add_argument('--output', type=Path, default=ROOT / 'data/scorer/model.json')
+    t.add_argument('--seed', type=int, default=585)
+    t.add_argument('--skip-cv', action='store_true', help='Skip the resume-grouped cross-validation estimate')
     args = parser.parse_args()
-    if args.command == 'download':
+    if args.command == 'train-scorer':
+        cmd_train_scorer(args)
+    elif args.command == 'download':
         cmd_download(args)
     elif args.command == 'build':
         cmd_build(args)

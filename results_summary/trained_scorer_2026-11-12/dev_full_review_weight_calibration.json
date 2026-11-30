@@ -1,0 +1,63 @@
+{
+  "source_runs_sha256": "5473c6d22186c7c12fe2cee0aff404e25259c6da386851db8c0a01379a7e741a",
+  "split": "dev",
+  "resumes": [
+    "P01",
+    "P02",
+    "P31",
+    "P32",
+    "P33",
+    "P34",
+    "P35",
+    "P36",
+    "P37",
+    "P38"
+  ],
+  "grid": {
+    "orchestrated": [
+      {
+        "review_weight": 0.0,
+        "dev_ndcg5": 0.8164550963556015
+      },
+      {
+        "review_weight": 0.1,
+        "dev_ndcg5": 0.8164550963556015
+      },
+      {
+        "review_weight": 0.25,
+        "dev_ndcg5": 0.7928125065620572
+      },
+      {
+        "review_weight": 0.4,
+        "dev_ndcg5": 0.7890461644878355
+      },
+      {
+        "review_weight": 0.6,
+        "dev_ndcg5": 0.7371298420148137
+      }
+    ],
+    "single": [
+      {
+        "review_weight": 0.0,
+        "dev_ndcg5": 0.8164550963556015
+      },
+      {
+        "review_weight": 0.1,
+        "dev_ndcg5": 0.8164550963556015
+      },
+      {
+        "review_weight": 0.25,
+        "dev_ndcg5": 0.7717447938594025
+      },
+      {
+        "review_weight": 0.4,
+        "dev_ndcg5": 0.7814323771399465
+      },
+      {
+        "review_weight": 0.6,
+        "dev_ndcg5": 0.775819296441381
+      }
+    ]
+  },
+  "note": "Development fit only; fresh inference and held-out evaluation are required."
+}

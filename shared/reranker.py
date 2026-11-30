@@ -170,9 +170,18 @@ def score_jobs(client, resume, preferences, jobs):
            'revision': config.get('revision', REVISION), 'retry': 0,
            'prices_per_million': {'input': 0, 'cached_input': 0, 'output': 0},
            'usage': None, 'cost_usd': 0.0}
+    trained = config.get('backend', 'qwen') == 'trained'
+    if not trained and config.get('backend', 'qwen') != 'qwen':
+        raise ValueError('reranker.backend must be qwen or trained')
     try:
         if client.reranker is not None:
             rows = client.reranker(resume, preferences, jobs)
+        elif trained:
+            # Fitted to labeled rjdfit pairs; see shared/trained_scorer.py for what it learns.
+            from shared.trained_scorer import load
+            backend, artifact = load(config)
+            rows = backend.score(resume, preferences, jobs)
+            log.update(model='trained-history-scorer', revision=artifact)
         else:
             # Model loading is serialized; inference has its own backend lock.
             with _LOAD_LOCK:
@@ -186,9 +195,11 @@ def score_jobs(client, resume, preferences, jobs):
         client.diagnostics['reranker'] = {'model': log['model'], 'revision': log['revision'],
             'instruction': config.get('instruction', INSTRUCTION), 'scores': rows,
             'query_role': config.get('query_role', 'job'),
+            'backend': 'trained' if trained else 'qwen',
             'input_sha256': digest({'resume': resume, 'preferences': preferences,
                                     'jobs': sorted(jobs, key=lambda j: j['job_id'])}),
-            'score_meaning': 'yes/no relevance probability; not calibrated hiring fit',
+            'score_meaning': ('expected label gain fitted to rjdfit, using label history of the same posting'
+                              if trained else 'yes/no relevance probability; not calibrated hiring fit'),
             'long_text_pooling': 'max across overlapping windows'}
         return rows
     except Exception as exc:
