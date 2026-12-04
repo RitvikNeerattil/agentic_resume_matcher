@@ -3,6 +3,8 @@
 **Orchestrated vs. Single-Agent Resume-to-Job Matching**  
 CSCE 585: Machine Learning Systems | Fall 2026
 
+**Final presentation video:** [One Agent or Many? Single vs. Multi-Agent LLMs for Resume-to-Job Matching](https://youtu.be/4G4pw5hmdJk)
+
 This project compares a single LLM reviewer role with a workflow of specialized reviewers for resume-to-job matching. The current experiment equips both with the same frozen neural reranker; the original one-call baseline remains available as a separate control. We measure whether splitting up the work improves recommendations enough to justify the extra latency and token cost. Neither approach is trained or fine-tuned. Both use frozen models; prompt revisions and model selection are evaluated separately from training.
 
 **Current implementation:** The new `reranker_*` profiles score every resume–job pair with pinned Qwen3-Reranker-0.6B, then compare one overall reviewer with independent skills, requirements and evidence reviewers. Reviewers cannot see relevance scores or peer conclusions. Source-cited findings, neutral unknowns, bounded blind dispute audits and development-only fusion tuning replace full-pool voting. The goal is **nDCG@5 >= 0.80 for both pipelines**, with a positive paired orchestrator improvement. These are targets; no new held-out accuracy claim is established.
