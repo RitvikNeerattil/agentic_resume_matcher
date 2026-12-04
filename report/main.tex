@@ -1,0 +1,377 @@
+%%%% CSCE 585 final report, ICML 2018 style
+\documentclass{article}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subfigure}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+\usepackage[accepted]{icml2018}
+
+% This is a course report, not an ICML paper: replace the proceedings notice.
+\makeatletter
+\renewcommand{\ICML@appearing}{\textit{CSCE 585: Machine Learning Systems}, University of South Carolina, Fall 2026.}
+\makeatother
+
+\icmltitlerunning{One Agent or Many? Orchestrated vs.\ Single-Agent Resume-to-Job Matching}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{One Agent or Many? \\ Orchestrated vs.\ Single-Agent LLM Pipelines for Resume-to-Job Matching}
+
+\begin{icmlauthorlist}
+\icmlauthor{Ritvik Neerattil}{usc}
+\icmlauthor{Kevin Do}{usc}
+\icmlauthor{Aidan Van Voorhis}{usc}
+\end{icmlauthorlist}
+
+\icmlaffiliation{usc}{Department of Computer Science and Engineering, University of South Carolina, Columbia, SC, USA}
+\icmlcorrespondingauthor{Ritvik Neerattil}{[TODO: email]}
+
+\icmlkeywords{LLM agents, multi-agent systems, ranking, person-job fit}
+
+\vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+Large language model (LLM) applications are increasingly built as teams of specialized agents, but each extra agent adds requests, latency and tokens. We ask whether splitting resume-to-job matching across specialized workers improves the top five recommendations enough to justify that cost. We compare a single-agent pipeline with an orchestrated pipeline that share the same inputs, base model and output contract, and evaluate both on the public, labeled \emph{rjdfit} dataset with nDCG@5 and paired bootstrap intervals. On 28 held-out resumes, the single agent scored nDCG@5 of 0.568 and 0.533 (Qwen3 4B and 14B) against 0.512 and 0.486 for the orchestrator, while orchestration used about 3.9$\times$ the time and 3.2$\times$ the tokens; the paired differences were within noise. After course feedback we rebuilt both pipelines around a shared pair scorer. A small trained scorer raised held-out nDCG@5 on the same 28 resumes to 0.780 (0.751 on 12 newly reserved resumes). With LLM reviews on top, the orchestrator scored 0.793 and the single agent 0.772 on development data, a difference whose interval includes zero, at 4.3$\times$ the time. We find no evidence that orchestration pays off for this task; the large improvement came from the shared scorer, mostly by exploiting posting-level label regularity in the dataset.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Matching a resume to job postings combines three subtasks: understanding what a candidate has done, understanding what each posting requires, and judging the fit. A useful matcher should recommend relevant jobs and explain why, without overlooking requirements or inventing qualifications. Job seekers face many postings, and products such as Simplify \cite{simplify} already advertise automated matching.
+
+LLMs can attempt this end to end in a single call. A popular alternative is to decompose the work into a workflow of specialized agents, for example a resume parser, a requirement extractor and a ranker \cite{wu2023autogen,anthropic2024agents}. Decomposition may improve care and interpretability, but every agent is another model request. The \textbf{ML component} of our project is LLM-based extraction and ranking; the \textbf{systems component} is measuring whether orchestration improves results enough to offset the extra requests, latency and tokens.
+
+We study three research questions:
+\textbf{RQ1} (quality): does orchestration improve the top five recommendations?
+\textbf{RQ2} (cost): how much latency and token cost does it add?
+\textbf{RQ3} (scale): does the trade-off change with the number of candidate jobs?
+Before running experiments we fixed a decision rule: orchestration is worth it only if it gains at least 5 points of nDCG@5 with mean cost and median latency each at most twice the single-agent baseline.
+
+Our contributions are: (1) a controlled harness in which both architectures receive identical resumes, job pools, models, prompts for shared roles and output validation, with per-call cost accounting; (2) an evaluation on a public labeled dataset with paired, per-resume statistics; (3) a series of feedback-driven redesigns, including voting reviewers, a neural reranker with evidence-cited pair reviews, and a trained shared scorer; and (4) \emph{Shortlist}, a web and desktop application that exposes both pipelines. Across every comparison, orchestration cost roughly four times as much time without a reliable quality gain. The single largest improvement, from 0.533 to 0.780 held-out nDCG@5 on the same 28 resumes, came from the shared scorer rather than from adding agents.
+
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Person-job fit.} Supervised neural models learn joint representations of resumes and postings from recruitment records, for example PJFNN \cite{zhu2018pjfnn} and the ability-aware APJFNN \cite{qin2018apjfnn}. ConFit \cite{yu2024confit} addresses label sparsity with data augmentation and contrastive training of a dense encoder. These approaches train on platform interaction data; we instead study frozen, general-purpose LLMs and how to organize them, and only late in the project add a small trained scorer.
+
+\textbf{LLMs and rerankers for ranking.} Cross-encoder rerankers score each query-document pair \cite{nogueira2019passage}; Qwen3-Reranker \cite{zhang2025qwen3embedding} is a recent instruction-aware family we use as a frozen pair scorer. Generative LLMs can also rank a list of candidates in one prompt \cite{sun2023rankgpt}, which is how our original single-agent baseline works. BM25 \cite{robertson2009bm25} is the lexical baseline we use for presorting.
+
+\textbf{Multi-agent LLM systems.} AutoGen \cite{wu2023autogen} popularized conversations between customizable agents. Self-consistency \cite{wang2023selfconsistency} and multi-agent debate \cite{du2024debate} aggregate several model outputs to improve reasoning, which motivated our voting and agreement-based reviewers. Anthropic's guidance distinguishes fixed workflows from autonomous agents and stresses their cost and latency trade-offs \cite{anthropic2024agents}. Cemri et al.\ \yrcite{cemri2025mas} report that multi-agent systems often show minimal gains over single-agent baselines and catalog their failure modes. Our study is a small, controlled instance of that question in a ranking task: we hold the base model and inputs fixed, use a fixed workflow rather than free-form agent conversation, and measure both quality and overhead.
+
+\section{Data}
+\label{sec:data}
+
+\textbf{Original plan.} The proposal planned 50 postings collected from Greenhouse and Lever and 10 anonymized student resumes, with 400 resume-job pairs labeled by the team and Precision@5 as the main metric. A first 96-run comparison on that workload (Qwen3 4B) found single and orchestrated Precision@5 of 0.433 vs.\ 0.383 with 20 jobs and 0.317 vs.\ 0.317 with 50 jobs, at 4 to 6 times the latency for orchestration. Because grading against our own labels was the largest threat to validity, we replaced this workload (Table~\ref{tab:deviation}).
+
+\begin{table}[t]
+\caption{Deviation from the proposal.}
+\label{tab:deviation}
+\vskip 0.05in
+\begin{center}
+\begin{small}
+\begin{tabular}{@{}p{0.2\columnwidth}p{0.3\columnwidth}p{0.4\columnwidth}@{}}
+\toprule
+ & Proposal & Final \\
+\midrule
+Resumes & 10 student resumes & 30 rjdfit resumes (2 dev, 28 eval), plus 8 dev and 12 eval reserved later \\
+Jobs & 50 collected postings & Each resume's own labeled jobs (8--20) \\
+Labels & 400 pairs, team-labeled & rjdfit: No, Potential, Good Fit \\
+Metric & Precision@5 & nDCG@5 (+ P@5, top-1) \\
+RQ3 & 20 vs.\ 50 jobs & Pools $\le$12, 13--16, $>$16 \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.15in
+\end{table}
+
+\textbf{rjdfit.} We use the public \texttt{resume-job-description-fit} dataset on Hugging Face \cite{rjdfit}, which pairs resume text with job description text and a three-level label: No Fit, Potential Fit or Good Fit. It contains 8,000 rows over 351 distinct postings. The dataset has no card, so we do not know whether labels came from people, rules or an LLM, and we do not call them human labels. Resumes cover many fields (IT, data, sales and more); text is messy PDF-style extraction, and many postings are recruiter emails.
+
+\textbf{Preprocessing.} We group rows by resume, keep resumes with at least 8 labeled jobs of which at least 2 are Potential or Good Fit, drop pairs whose duplicate rows disagree on the label, and sample up to 20 jobs per resume. With seed 585 we select 30 resumes: 2 development and 28 evaluation. Later we appended 8 development resumes and 12 \emph{prospective} evaluation resumes without moving the original 28. Each run sees one resume and its full pool in a shuffled order that is paired across architectures. We split text into short numbered lines so that workers can cite evidence by line ID. About 58\% of pool jobs are Potential or Good Fit, so a random top five already has Precision@5 of 0.583; this is why nDCG@5 is our main metric. For the trained scorer (Section~\ref{sec:scorer}) we use the remaining dataset: 593 resumes and 6,977 consistently labeled pairs, excluding all 50 pool resumes.
+
+\section{Methods}
+\label{sec:methods}
+
+\textbf{Task and output contract.} Given one resume, optional preferences and a pool of 8 to 20 postings, each pipeline returns five distinct job IDs with short explanations. Invalid or duplicate IDs get no credit, and a run that fails after retries scores zero but still counts toward time and cost.
+
+\subsection{Listwise pipelines}
+\label{sec:listwise}
+
+Our first versions, which produced the main held-out comparison, rank the whole pool at once. The \textbf{single agent} sends the resume and every posting in one prompt and asks for the top five \cite{sun2023rankgpt}. The \textbf{orchestrated} pipeline chains three workers: a resume parser that lists skills and experience, a requirement extractor for each posting, and a scorer that ranks jobs using the extracted facts. Workers cite numbered lines and the controller restores the exact source text. Both pipelines use the same base model at temperature 0, the same validation and the same accounting, so architecture is the only difference.
+
+\subsection{Feedback-driven redesigns}
+\label{sec:redesign}
+
+Course feedback asked us to add job presorting, use reviewers that must agree, improve prompts, aim for nDCG@5 $\ge$ 0.80 and evaluate better models. We implemented these in two steps.
+
+\textbf{Voting reviewers.} BM25 \cite{robertson2009bm25} orders the complete postings by resume text (no job is dropped), the full resume is supplied, and the ranking stage is either three role-specific reviewers that must reach majority support or one ranker with the same rubric.
+
+\textbf{Shared scorer with evidence-cited pair reviews} (Figure~\ref{fig:arch}). A shared pair scorer rates every resume-job pair, so no job is lost to retrieval. LLM reviewers then assess each pair separately and never see the score, ranks, labels or each other's verdicts. The single agent uses one overall reviewer per pair. The orchestrator runs evidence extraction in parallel, then three reviewers per pair (skills, mandatory requirements, evidence support) and at most two blind audits of disputed pairs near the fifth-place boundary. Each review outputs good, potential, poor or unknown with findings that cite resume and job line IDs; an uncited claim, or a grade without supporting evidence, is converted to a logged unknown. Grades map to good $=1$, potential $=0.5$, poor $=0$; unknown abstains. The orchestrator adjusts a pair only when at least two reviewers agree on direction. Scores become within-pool percentiles $p$, and for a pair with an agreed review signal with mean grade $g$,
+\begin{equation}
+s_{\text{final}} = (1-w)\,p + w\,g, \qquad w = 0.25 \text{ by default},
+\end{equation}
+otherwise $s_{\text{final}} = p$. Both pipelines use the same fusion rule and may tune $w$ on the same development grid $\{0, 0.1, 0.25, 0.4, 0.6\}$. Algorithm~\ref{alg:orch} summarizes the orchestrated variant; the single agent replaces lines 3 to 8 with one overall review per pair and takes its grade directly.
+
+\begin{algorithm}[t]
+\caption{Orchestrated pair review (evidence rerank)}
+\label{alg:orch}
+\begin{algorithmic}[1]
+\STATE {\bfseries Input:} resume $r$, pool $J$, scorer $f$, weight $w$
+\STATE $p_j \leftarrow \mathrm{percentile}_J(f(r, j))$ for all $j \in J$
+\STATE Extract cited resume and requirement lines (in parallel)
+\FOR{each job $j \in J$ (at most 3 requests in flight)}
+\STATE $V_j \leftarrow$ \{skills, requirements, evidence\} reviews of $(r, j)$
+\STATE Replace uncited claims and unsupported grades with unknown
+\ENDFOR
+\STATE Audit up to 2 disputed pairs nearest the 5th-place cutoff
+\FOR{each job $j \in J$}
+\IF{at least 2 non-unknown votes agree in direction}
+\STATE $s_j \leftarrow (1-w)\,p_j + w\cdot\mathrm{mean}(\text{grades in } V_j)$
+\ELSE
+\STATE $s_j \leftarrow p_j$
+\ENDIF
+\ENDFOR
+\STATE {\bfseries return} top 5 jobs by $s_j$ (ties by job ID)
+\end{algorithmic}
+\end{algorithm}
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw=black!60, rounded corners=2pt, fill=blue!5, align=center, minimum height=0.85cm, inner sep=3pt},
+  dark/.style={box, fill=black!80, text=white},
+  arr/.style={-{Stealth[length=2mm]}, thick, color=black!60},
+  lab/.style={font=\scriptsize\itshape, color=black!70}
+]
+\node[box, text width=1.6cm] (in) {Resume +\\complete job pool};
+\node[dark, text width=2.35cm, right=0.45cm of in] (sc) {Shared pair scorer\\(Qwen3-Reranker-0.6B,\\later trained scorer)};
+\node[box, text width=3.1cm, right=0.8cm of sc, yshift=0.75cm] (single) {One overall reviewer per pair};
+\node[box, text width=3.1cm, right=0.8cm of sc, yshift=-0.75cm] (orch) {Extraction; skills, requirements and evidence reviewers; blind audits};
+\node[dark, text width=2.0cm, right=0.8cm of single, yshift=-0.75cm] (fuse) {Percentile fusion\\$(1-w)p + w g$};
+\node[box, text width=1.3cm, right=0.45cm of fuse] (top) {Top 5 jobs};
+\node[box, text width=1.6cm, right=0.45cm of top, fill=orange!10] (eval) {nDCG@5 vs.\ rjdfit labels};
+\draw[arr] (in) -- (sc);
+\draw[arr] (sc.east) -- ++(0.35,0) |- (single.west);
+\draw[arr] (sc.east) -- ++(0.35,0) |- (orch.west);
+\draw[arr] (single.east) -- ++(0.35,0) |- (fuse.west);
+\draw[arr] (orch.east) -- ++(0.35,0) |- (fuse.west);
+\draw[arr] (fuse) -- (top);
+\draw[arr] (top) -- (eval);
+\node[lab, above=0.02cm of single] {single agent};
+\node[lab, below=0.02cm of orch] {orchestrated};
+\end{tikzpicture}
+\vskip -0.05in
+\caption{Pair-review architecture after feedback. Both pipelines share inputs, scorer, base LLM, grade mapping and fusion; only the review stage differs. Reviewers see sources but not scores or peer verdicts; claims without valid line citations become unknown.}
+\label{fig:arch}
+\vskip -0.1in
+\end{figure*}
+
+\subsection{Trained shared scorer}
+\label{sec:scorer}
+
+The last redesign replaces the frozen reranker with a small scorer fitted to rjdfit labels, the only trained component in the project. Two logistic models predict ``relevant'' (Potential or Good) and ``good'' from seven features: TF-IDF cosine similarity between resume and posting; the rate at which other training resumes were labeled relevant or good for the same posting and how often it appears; the same rates restricted to the ten most similar training resumes; and the similarity of the nearest one. The ranking score is the expected label gain. Feature and model choices used resume-grouped 5-fold cross-validation on training resumes only, and a resume is never allowed to read its own labels. Training and scoring use only the Python standard library.
+
+\subsection{Metrics and statistics}
+
+\textbf{nDCG@5} \cite{jarvelin2002ndcg} is the main metric, with gains Good $=3$, Potential $=1$, No $=0$, normalized by the best ordering of each pool. We also report Precision@5 (share of Potential or Good among the five picks), top-1 hit rate, median wall-clock seconds per resume including retries, median total tokens across every call and retry, failure rate, and the share of review assessments corrected to unknown. Every request logs model, worker, input, cached and output tokens, time and retry number; prompts and intermediate results count again whenever another call receives them. Cost per resume sums over all calls and retries,
+\begin{equation}
+c = \sum_{k} \frac{(n^{\text{in}}_k - n^{\text{cache}}_k)\,\pi^{\text{in}} + n^{\text{cache}}_k\,\pi^{\text{cache}} + n^{\text{out}}_k\,\pi^{\text{out}}}{10^6},
+\end{equation}
+with prices $\pi$ per million tokens; missing usage is recorded as unknown, never as free. Because all reported runs use local models, we compare tokens and time rather than dollars. Comparisons are paired by resume; we report win/loss/tie counts and 95\% bootstrap intervals on the mean paired difference.
+
+\textbf{Alternatives considered.} We rejected team-made labels (Section~\ref{sec:data}), tested a larger reviewer model (14B), tested agreement voting, BM25 presorting and three reranker instruction variants, and kept the original one-call baseline as a separate control. No LLM weights were trained.
+
+\textbf{Application.} Shortlist wraps both pipelines in a Next.js interface backed by a FastAPI service, a Redis queue and a separate worker, so inference never holds a web request open. Users upload a PDF, DOCX or text resume and receive five ranked jobs with source-grounded findings. The same frontend also ships as an Electron desktop app for Windows. A demo mode uses text overlap with fictional jobs and runs without models.
+
+\section{Experiments}
+\label{sec:experiments}
+
+\textbf{Setup.} The held-out listwise comparison ran Qwen3 4B and Qwen3 14B (4-bit, \texttt{q4\_K\_M}) \cite{yang2025qwen3} through Ollama on a Colab A100, one run per resume and architecture at temperature 0. Later development checks used Qwen3 4B instruct (\texttt{q4\_K\_M}) locally. Local timings include queueing on shared hardware (the final runs used a 6\,GB laptop GPU) and are not comparable with the A100 timings. API charges are zero for local models; hardware and electricity are not measured.
+
+\subsection{Held-out comparison (RQ1, RQ2)}
+
+\begin{table}[t]
+\caption{Held-out listwise pipelines, 28 resumes. Time and tokens are medians per resume. Random Precision@5 is 0.583.}
+\label{tab:heldout}
+\vskip 0.05in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+Model & Arch. & nDCG@5 & P@5 & Top-1 & Fail & Sec. & Tok. \\
+\midrule
+4B & Single & \textbf{0.568} & \textbf{0.679} & \textbf{0.643} & 0/28 & 5.5 & 9.9k \\
+4B & Orch. & 0.512 & 0.629 & 0.607 & 2/28 & 20.9 & 32.2k \\
+14B & Single & \textbf{0.533} & \textbf{0.700} & \textbf{0.714} & 0/28 & 10.6 & 9.9k \\
+14B & Orch. & 0.486 & 0.664 & 0.429 & 0/28 & 40.8 & 32.0k \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.15in
+\end{table}
+
+Table~\ref{tab:heldout} shows that the single agent scored higher on every quality metric at both model sizes. On 14B the single agent was better on 15 resumes, the orchestrator on 12, with one tie; the mean paired nDCG@5 difference was $-0.047$ with a bootstrap interval of about $-0.14$ to $+0.02$, so the gap is within noise (Figure~\ref{fig:paired}). On 4B the difference was $-0.056$, and the two failed orchestrated runs account for the whole gap. Orchestration used about 3.9$\times$ the time and 3.2$\times$ the tokens at both sizes; the 14B evaluation took about 24 minutes of model time (4.7 single, 19.1 orchestrated). The larger model did not raise nDCG@5: both architectures dropped about 0.03 from 4B to 14B, while Precision@5 rose slightly. Neither architecture is far above the random Precision@5 of 0.583. The decision rule fails on both the quality and the cost criteria.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/paired_both.pdf}
+\vskip -0.1in
+\caption{Per-resume nDCG@5 of the listwise pipelines on the 28 held-out resumes. Points below the diagonal favor the single agent. On 4B, P03 and P17 are orchestrator runs that failed when the resume parser hit its output cap and scored zero; on 14B, P06 is a ranking error discussed in the text.}
+\label{fig:paired}
+\vskip -0.1in
+\end{figure*}
+
+\textbf{Failure modes.} On P06, a software-engineering resume, the orchestrated ranker stated that the resume ``highlights skills in accounting'' and picked five accounting jobs (nDCG@5 0.00; single 0.97). Its resume parser had correctly listed C\#, ASP.NET and SQL, so the error arose in the ranking step, not extraction. Without P06 the mean 14B gap is about $-0.01$. On 4B, the resume parser listed about 60 skills on P03 and P17 and hit its 2,000-token output cap twice. Raising the cap to 4,000 tokens and limiting the list to 15 skills removed these failures in the 14B run; because both the parser limits and the model changed, 4B versus 14B is not a clean model-size comparison. These are the typical risks of decomposition: an extra stage can fail on its own, and a later stage can misuse correct upstream output.
+
+\subsection{Pool size (RQ3)}
+
+\begin{table}[t]
+\caption{14B held-out nDCG@5 and median seconds by pool size.}
+\label{tab:pool}
+\vskip 0.05in
+\begin{center}
+\begin{small}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Pool (resumes) & Single & Orch. & Single s & Orch.\ s \\
+\midrule
+$\le$12 jobs (9) & 0.558 & 0.414 & 7.7 & 26.3 \\
+13--16 jobs (7) & 0.518 & 0.537 & 11.2 & 39.9 \\
+$>$16 jobs (12) & 0.524 & 0.511 & 11.8 & 51.5 \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.15in
+\end{table}
+
+rjdfit fixes each resume's pool, so instead of 20 versus 50 jobs we group resumes by pool size (Table~\ref{tab:pool}). The orchestrator trails on small pools and is level on larger ones, and its latency grows faster with pool size. With 7 to 12 resumes per group this is a hint, not a finding.
+
+\subsection{Feedback-driven redesigns (development)}
+
+\begin{table}[t]
+\caption{Development checks of the redesigns on the original two dev resumes, Qwen3 4B. ``Replay'' rescores cached reviews over the weight grid and is not a fresh run.}
+\label{tab:dev}
+\vskip 0.05in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Variant & nDCG@5 & Sec. & Tok. & Unk. \\
+\midrule
+3 voting reviewers & 0.404 & 145.5 & 105.1k & -- \\
+1 ranker, same profile & 0.455 & 75.2 & 28.7k & -- \\
+\midrule
+Pair review, orch.\ & 0.302 & 308.5 & 204.0k & 48/91 \\
+Pair review, single & 0.271 & 67.6 & 55.9k & 13/29 \\
+Best replay (orch./single) & .302/.317 & & & \\
+Resume-query replay & .434/.483 & & & \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.15in
+\end{table}
+
+Table~\ref{tab:dev} summarizes the first redesigns. Voting reviewers scored below a single ranker in the same profile (0.404 vs.\ 0.455) at about twice the time and 3.7$\times$ the tokens, so we replaced voting with independent pair reviews. The reranker-based pair review scored 0.302 (orchestrated) and 0.271 (single) live; both scored zero on one of the two resumes, and after tuning both on the same weight grid the single-agent replay was higher. Using the resume as the reranker query improved the best cached-review replays to 0.434 and 0.483, again favoring the single agent; the orchestrator's best weight there was zero. With only two resumes these checks guided design but support no claims.
+
+\subsection{Trained shared scorer}
+
+\begin{table}[t]
+\caption{Trained shared scorer. Top: scorer alone; on the original 28 eval resumes, random order scores about 0.46, BM25 0.554 and the best frozen LLM pipeline 0.568. Bottom: full pipelines with Qwen3 4B reviews ($w=0.25$) on the 10 dev resumes.}
+\label{tab:scorer}
+\vskip 0.05in
+\begin{center}
+\begin{small}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Data (resumes) & nDCG@5 & 95\% interval & P@5 \\
+\midrule
+5-fold CV, train (250) & 0.785 & 0.754--0.813 & \\
+Dev pools (10) & 0.816 & 0.738--0.896 & 0.72 \\
+Original eval (28) & 0.780 & 0.706--0.850 & 0.80 \\
+Prospective eval (12) & 0.751 & 0.593--0.897 & 0.75 \\
+\midrule
+Orchestrated + reviews (10) & 0.793 & 0.730--0.860 & 0.70 \\
+Single + reviews (10) & 0.772 & 0.672--0.866 & 0.70 \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.15in
+\end{table}
+
+The trained scorer gave by far the largest improvement (Table~\ref{tab:scorer}). On the same 28 held-out resumes as Table~\ref{tab:heldout}, nDCG@5 rose from 0.533 and 0.486 (14B single and orchestrated) to 0.780, Precision@5 to 0.80 and top-1 hit rate to 0.75. On the 12 newly reserved resumes it scored 0.751. The 0.80 target is not established: point estimates are at or just below it and every interval includes values under 0.80.
+
+With LLM reviews on top, both pipelines ran once on the 10 dev resumes without failures. The orchestrator scored 0.793 and the single agent 0.772; their paired difference was $+0.021$ (interval $-0.026$ to $+0.083$; better on 2 resumes, worse on 3, tied on 5), with most of it from one resume (P33, $+0.268$). The orchestrator took 2,571 versus 593 median seconds and 260,040 versus 53,391 median tokens, about 4.3$\times$ and 4.9$\times$. Reviews did not improve on the scorer's own ranking: relative to it, the orchestrator tied on 7 resumes and was lower on 3, and the single agent tied on 4, was higher on 2 and lower on 4. Replaying the saved reviews over the weight grid (Figure~\ref{fig:weight}) gives the best dev score at $w=0$ and $0.1$ for both architectures, so calibration selected $w=0$. The frozen configuration therefore ranks exactly like the scorer, and both architectures share the held-out results above; no held-out run with nonzero review weight was made.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/review_weight.pdf}
+\vskip -0.1in
+\caption{Development nDCG@5 as the weight on LLM reviews increases, trained scorer with Qwen3 4B reviews. $w=0$ is the scorer's own ranking.}
+\label{fig:weight}
+\vskip -0.15in
+\end{figure}
+
+\textbf{Why the scorer works.} rjdfit reuses 351 postings, and every posting in the evaluation pools also appears with training resumes. Ranking postings only by how often other resumes were labeled a fit for them, without reading the resume, already scores about 0.76 to 0.82 nDCG@5 on these pools. Most of the gain therefore comes from posting-level label regularity, not better resume understanding. For a posting never seen in training, which includes every posting in our application, the history features are empty and the scorer reduces to text similarity (about 0.54 in cross-validation).
+
+\textbf{Review reliability.} Many LLM judgments failed the evidence rules: 283 of 470 orchestrated and 77 of 150 single assessments were corrected to unknown in the final run (48 of 91 and 13 of 29 in the reranker check). Likely causes are the small 4-bit reviewer, noisy extracted text and our strict citation rule, under which a missing requirement is unknown rather than a mismatch. More specialized roles meant more chances to fail validation.
+
+\subsection{All comparisons against the decision rule}
+
+Figure~\ref{fig:rule} places every orchestrated-versus-single comparison we ran on the two axes of the decision rule. No comparison approaches the region that would justify orchestration. The two held-out listwise comparisons lose quality at almost four times the latency. The two pair-review comparisons show small positive differences, but on 2 and 10 development resumes with intervals that include zero, again at more than four times the latency. The voting ablation is the only point under 2$\times$ latency, and it lost quality. The time ratios come from different hardware for different comparisons, but each ratio compares two pipelines run on the same machine.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/decision_rule.pdf}
+\vskip -0.1in
+\caption{Each comparison's latency ratio and nDCG@5 difference. The shaded region (at least $+0.05$ nDCG@5 at no more than 2$\times$ latency) is where our pre-registered rule would favor orchestration. Blue: held-out (28 resumes); orange: development (2 or 10 resumes); grey: voting ablation (2 resumes).}
+\label{fig:rule}
+\vskip -0.15in
+\end{figure}
+
+\subsection{Discussion}
+
+\textbf{What decomposition did and did not buy.} Splitting the work produced more inspectable intermediate output: cited skills, requirements and per-role findings that the application can show to users. It did not produce better rankings. In the listwise design, a separate ranker that saw only parsed facts could contradict a correct parse (P06), and an extra worker added a new failure point (the parser cap on P03 and P17). In the pair-review design, more roles meant more judgments that failed validation, and agreement among reviewers built on the same base model is not independent evidence: correlated mistakes can agree.
+
+\textbf{Where the gains came from.} The improvements that mattered changed the shared first stage, not the number of agents: scoring every pair instead of asking an LLM to rank a whole list, choosing the reranker's input direction, and finally learning from labeled pairs. A cheap, strong baseline is therefore essential when evaluating agent systems; without the scorer-only control we would have attributed the jump to the full pipelines.
+
+\subsection{Limitations}
+
+Labels have unknown origin, so scores measure agreement with rjdfit rather than true fit. Every comparison is one run per resume, and the redesigns were only checked on 2 to 10 development resumes. An exploratory probe scored several simple rankers on all pool sets before the scorer design, so the prospective cohort is no longer uninspected, and near-duplicate resumes across training and evaluation rows were not checked. The data has no demographic attributes, so we make no fairness or hiring-outcome claims.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We built a controlled comparison of single-agent and orchestrated LLM pipelines for resume-to-job matching. On held-out data the single agent matched or beat the orchestrator at two model sizes (RQ1), orchestration cost roughly four times the time and three to five times the tokens (RQ2), and pool size gave only a weak hint that orchestration catches up on larger pools (RQ3). Our decision rule was not met in any comparison. The largest gain, held-out nDCG@5 from 0.533 to 0.780, came from a cheap shared scorer, and mostly from posting popularity in this dataset rather than reading resumes better. The lessons we take away: more agents are not automatically better; validate each stage, because one misused intermediate result (P06) can dominate an average; and compare agent systems against strong, cheap baselines before paying for extra calls.
+
+Natural extensions are a prospective held-out run with reviews enabled, calibration on more development resumes with repeated runs, larger reviewer models on suitable hardware, a hand audit of rjdfit labels, and an evaluation on postings never seen in training, which is the setting the application actually faces.
+
+\section*{Supplementary Material}
+Source code, configurations, per-resume result summaries, the Colab evaluation notebook (\texttt{colab/rjdfit\_eval.ipynb}) and the Shortlist web and desktop application are provided separately with the project repository.
+
+\section*{Acknowledgements}
+Team roles: Aidan Van Voorhis built the single-agent baseline, shared input/output format and trained scorer; Kevin Do built the orchestration workflow and worker prompts; Ritvik Neerattil handled data, evaluation and results. AI assistance materially contributed to the implementation, prompts, tests and documentation.
+
+\bibliography{references}
+\bibliographystyle{icml2018}
+
+\end{document}
